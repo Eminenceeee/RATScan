@@ -1,0 +1,69 @@
+# RATScan
+
+**Detect threats. Protect your game.**
+
+RATScan is an open-source, local-first malware inspection project focused on Minecraft mods and the wider gaming ecosystem. The goal is to help players, server owners, and community moderators inspect suspicious files before running them.
+
+> **Project status: early development.** RATScan is not yet a replacement for a mature antivirus product. A clean result means only that the current checks did not find a known indicator; it is not proof that a file is safe.
+
+## Planned capabilities
+
+- Inspect Minecraft Java mods and plugins (`.jar`) and common archives.
+- Identify Windows executable formats such as PE files (`.exe`, `.dll`, `.sys`).
+- Calculate SHA-256 hashes and record file metadata.
+- Run YARA rules and integrate established scanners where available.
+- Explain findings with evidence and confidence rather than relying on a single opaque score.
+- Keep scanning local by default; any future cloud reputation lookup or sample upload must be explicit opt-in.
+
+## Safety principles
+
+1. **Never execute a file being scanned.** Initial analysis is static.
+2. Treat archives and file contents as untrusted input. Enforce size, nesting, and path limits.
+3. Do not label files “safe” merely because no signature matched.
+4. Do not upload user files without clear, informed consent.
+5. Keep private malware samples and personal scan data out of this repository.
+
+## Development
+
+Requires Python 3.11 or newer.
+
+```bash
+python -m venv .venv
+# Windows:
+.venv\Scripts\activate
+# macOS/Linux:
+source .venv/bin/activate
+
+python -m pip install -e ".[dev]"
+ratscan scan path/to/suspicious-file.jar
+```
+
+For a source checkout without installing the CLI:
+
+```bash
+python -m ratscan scan path/to/file
+```
+
+## Initial scan output
+
+The first milestone reports basic file facts and SHA-256. Detection engines and format-specific analyzers will be added incrementally. Unsupported formats are reported as **inconclusive**, not clean.
+
+## Roadmap
+
+- [x] Public project repository and safety-first project policy
+- [ ] Core CLI and hashing
+- [ ] Safe archive inspection with resource limits
+- [ ] Java JAR inspection
+- [ ] Windows PE metadata inspection
+- [ ] YARA rule integration
+- [ ] ClamAV integration
+- [ ] Structured JSON and HTML reports
+- [ ] Desktop application
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md). Contributions to detection rules should include benign test cases and explain the evidence behind each rule.
+
+## License
+
+Apache-2.0. See [LICENSE](LICENSE).
