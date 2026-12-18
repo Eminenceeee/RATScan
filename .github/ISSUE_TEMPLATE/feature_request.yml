@@ -1,0 +1,50 @@
+name: Feature request
+description: Suggest a new capability, analyzer, rule or integration.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        RATScan stays local-first, static-only and safe by default. Requests that execute files, upload samples automatically or add heavy runtime dependencies are unlikely to be accepted.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What are you trying to do and what is missing today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe the behaviour you would like, including CLI/API shape, false-positive risks and safety considerations.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Minecraft / Java analysis
+        - PE / Windows analysis
+        - Scripts / text analysis
+        - Archives
+        - Rules / detection engine
+        - CLI / reports
+        - History / configuration
+        - Optional engines / updates
+        - Desktop integration
+        - Documentation
+        - Other
+  - type: checkboxes
+    id: safety
+    attributes:
+      label: Safety check
+      options:
+        - label: This request does not require executing scanned files or uploading samples without consent.
+          required: true

@@ -1,0 +1,51 @@
+name: False positive or missed detection
+description: Report a rule that flags a benign file or misses an obvious synthetic test case.
+title: "[Detection]: "
+labels: ["detection"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Do not upload real malware, credentials, tokens or private files.** For false positives, describe the benign software and the rule ID. For missed detections, describe a safe synthetic pattern (no working malicious payloads).
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Kind of report
+      options:
+        - False positive (benign file flagged)
+        - Missed detection (synthetic test case not flagged)
+        - Rule improvement or tuning
+    validations:
+      required: true
+  - type: input
+    id: rule
+    attributes:
+      label: Rule ID(s)
+      placeholder: "RATSCAN-JAVA-009"
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: File type, what is legitimate or malicious about the behaviour, and why you think the result is wrong. Include only safe, synthetic snippets.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: RATScan and rules version
+      description: Output of `ratscan version`.
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Relevant findings output
+      description: From `ratscan scan FILE --verbose` or `--json`. Redact sensitive paths or strings.
+      render: text
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Confirmations
+      options:
+        - label: I have not included real malware, credentials or personal data.
+          required: true
