@@ -29,7 +29,7 @@ RATScan is a static analysis tool. It reads bytes and metadata; it does not run 
 
 - Only ZIP/JAR containers and GZIP are deeply inspected. 7z, RAR, TAR, XZ, BZ2 and other archive formats are treated as generic files (strings/metadata only).
 - Members are streamed in memory; nothing is extracted. Encrypted, symbolic-link, unsupported-compression, oversized or over-ratio members are skipped and reported.
-- ZIP metadata comes from the central directory. RATScan does not repair or fully validate malformed archives; CRC errors during reads become limitations.
+- ZIP metadata comes from the central directory. A bounded preflight checks the EOCD/Zip64 records (with the same selection rules as Python's `zipfile`) before opening the archive, so declared huge central directories are refused; malformed archives and unreadable members become findings/limitations rather than crashes. An archive can lie about its entry count: the preflight caps declared entries and declared central-directory bytes, and `run()` truncates at `max_archive_entries`, so a bounded number of extra records up to the central-directory byte cap may still be parsed by `zipfile`. RATScan does not repair archives.
 - Compression-bomb protection relies on declared sizes and a read cap. Heavily crafted archives may still consume CPU until the per-file timeout.
 
 ## Windows PE
@@ -39,7 +39,7 @@ RATScan is a static analysis tool. It reads bytes and metadata; it does not run 
 - .NET executables: only the CLR header presence is recorded. IL metadata, method bodies, resources and obfuscation are **not** analyzed.
 - MSI and other PE-based installers are treated as generic PE files; embedded cabinet or payload extraction is not performed.
 - Digital signatures are reported as present/absent only; the signature chain and timestamp are **not** verified.
-- Entropy thresholds are heuristic. Compressed resources or legitimate packed installers can look suspicious.
+- Entropy thresholds are heuristic. Compressed resources or legitimate packed installers can look suspicious. Section entropy is computed from a bounded sample (up to 1 MiB per section and 8 MiB total) and a warning is recorded when the sampling budget is reached; very large sections are sampled, not hashed in full.
 - No disassembly, ROP detection, shellcode decoding or version-resource parsing beyond generic resource metadata.
 
 ## Scripts and text
@@ -54,14 +54,14 @@ RATScan is a static analysis tool. It reads bytes and metadata; it does not run 
 ## Optional engines
 
 - YARA requires the optional `yara-python` package and user-supplied rules. Without rules, YARA is reported unavailable/not configured and is not used. Malformed YARA rules are reported as engine errors; their error text is surfaced, not executed.
-- ClamAV requires a local `clamscan` executable with an up-to-date database. It runs on the root file only (not archive members), has a timeout and input-size cap, and its database freshness is not checked.
+- ClamAV requires a local `clamscan` executable with an up-to-date database. It runs on the root file only (not archive members), has a timeout and input-size cap, and uses `integrations.clamav_database` (`--database=<path>`) when configured or auto-discovers common database directories otherwise. Its database files are fingerprinted with full content hashes for cache invalidation; cache reuse is disabled when the database cannot be fingerprinted or when auto-discovery finds zero or multiple candidate database directories (set `clamav_database` for a deterministic fingerprint).
 - Engine availability can differ between machines. Results record `available`, `enabled`, `used` and `detail` so consumers can tell whether an engine contributed.
 
 ## Rule updates and threat intelligence
 
 - RATScan does not ship a malware database. Without a user-supplied pack or intel file, hash/domain/IP reputation checks match nothing.
 - Updates are manual only. There is no automatic schedule, no signature or publisher trust beyond the SHA-256 hashes you provide, and no revocation mechanism.
-- HTTPS updates require the manifest SHA-256 to be supplied out of band (`--sha256`). If omitted, the update is refused.
+- HTTPS updates require the manifest SHA-256 to be supplied out of band (`--sha256`). If omitted, the update is refused. Redirects are followed only to HTTPS URLs on public IP addresses; private, loopback, link-local, multicast, reserved and unspecified destinations are blocked, and connections are pinned to the validated DNS answer to reduce DNS-rebinding risk.
 - Only `rules/<name>.json` and `intel.json` files are installed. A pack cannot add Python code, YARA rules or executables.
 - A malicious rule pack could still create noisy false positives or leak information through matched evidence shown to whoever reads reports. Only install packs you trust.
 - Intel matching is exact (domain with subdomain suffix matching, IP literal, SHA-256). It does not resolve DNS, decode punycode or query any service.
@@ -72,7 +72,7 @@ RATScan is a static analysis tool. It reads bytes and metadata; it does not run 
 - Discord webhook and Telegram bot tokens are redacted in URLs. Other secrets present in scanned files (passwords, API keys, private strings) may appear in evidence excerpts if a rule cites them; RATScan does not generally redact arbitrary secrets.
 - HTML reports are self-contained and escape untrusted values, but they are generated from untrusted content. Open reports from untrusted files in a current browser with the same care as any document.
 - History stores result JSON and metadata in a local SQLite database, never file copies. It is not encrypted and not access-controlled beyond filesystem permissions.
-- `--use-cache` can return a stored result without re-reading file contents when the file hash, scanner version, rules version, configuration, rule definitions, loaded threat intelligence and optional-engine inputs all still match (the engine cache key). ClamAV signature database updates are not fingerprinted, so clear history or use `--no-history` after updating ClamAV signatures. Use `--no-history` or clear history if you suspect tampering with the history database or want a fresh read.
+- `--use-cache` can return a stored result without re-reading file contents when the file hash, scanner version, rules version, configuration, rule definitions, loaded threat intelligence and optional-engine inputs all still match (the engine cache key). Optional-engine inputs include the YARA library version and rule file contents, and the ClamAV executable identity and signature database files (content hashes capture updates). If an enabled engine's fingerprint cannot be read reliably, cache reuse is disabled for that scan. Use `--no-history` or clear history if you suspect tampering with the history database or want a fresh read.
 
 ## Platform and release status
 

@@ -20,6 +20,7 @@ from ratscan.models import Confidence, Evidence, Finding, Severity
 
 MAX_ENGINE_INPUT_BYTES = 64 * 1024 * 1024
 CLAMAV_TIMEOUT_CAP_SECONDS = 120
+MAX_YARA_RULE_FILES = 512
 
 
 @dataclass
@@ -89,6 +90,16 @@ def _run_yara(
     if not rule_files:
         report.detail = "No .yar/.yara files found in the YARA rules directory."
         ctx.add_limitation("No YARA rule files were found; YARA was not run.")
+        ctx.mark_incomplete()
+        return []
+    if len(rule_files) > MAX_YARA_RULE_FILES:
+        report.detail = (
+            f"YARA rules directory has more than {MAX_YARA_RULE_FILES} rule files; "
+            "YARA was not run."
+        )
+        ctx.add_limitation(
+            f"YARA rules directory exceeds the {MAX_YARA_RULE_FILES}-file limit; YARA was not run."
+        )
         ctx.mark_incomplete()
         return []
     try:
@@ -202,21 +213,36 @@ def _parse_clamav_output(output: str, label: str) -> list[Finding]:
 def _run_clamav(
     path: Path, ctx: AnalysisContext, config: Config, executable: str, report: EngineReport
 ) -> list[Finding]:
-    if not path.is_file():
+    try:
+        is_file = path.is_file()
+        size = path.stat().st_size if is_file else 0
+    except OSError as exc:
+        report.detail = f"Target file metadata could not be read for ClamAV: {type(exc).__name__}"
+        ctx.add_limitation(
+            f"Optional ClamAV engine could not read target metadata: {type(exc).__name__}"
+        )
+        ctx.mark_incomplete()
+        return []
+    if not is_file:
         report.detail = "ClamAV was not run because the target is not a regular file."
         return []
-    if path.stat().st_size > MAX_ENGINE_INPUT_BYTES:
+    if size > MAX_ENGINE_INPUT_BYTES:
         report.detail = "File exceeds the ClamAV engine input limit; ClamAV was not run."
         ctx.add_limitation("File was too large for the optional ClamAV engine.")
         ctx.mark_incomplete()
         return []
-    command = [executable, "--no-summary", "--stdout", str(path.resolve())]
+    command = [executable, "--no-summary", "--stdout"]
+    database = config.integrations.clamav_database.strip()
+    if database:
+        command.append(f"--database={Path(database).expanduser()}")
+    command.append(str(path.resolve()))
     timeout = max(1.0, min(CLAMAV_TIMEOUT_CAP_SECONDS, ctx.remaining()))
     try:
         completed = subprocess.run(  # noqa: S603 - fixed argv, shell=False, user-configured executable
             command,
             capture_output=True,
-            text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=timeout,
             check=False,
             shell=False,
@@ -317,6 +343,7 @@ def engine_statuses(config: Config) -> list[dict[str, Any]]:
             "available": clamav_path is not None,
             "enabled": bool(config.integrations.clamav_enabled and optional_enabled),
             "path": clamav_path or "",
+            "database": config.integrations.clamav_database,
             "detail": clamav_path or "clamscan executable not found on PATH",
         },
     ]

@@ -61,7 +61,7 @@ Shows SHA-256, size, detected type and format facts/metadata (for example Minecr
 - `ratscan history rescan SCAN_ID [-v]` — scans the original path again (writes a new result; the path must still exist)
 - `ratscan history clear --yes` — deletes all local history (refuses without `--yes`)
 
-History is stored in SQLite at `<data dir>/history.db` by default. It stores result JSON and metadata, never copies of scanned files. A cached result (`--use-cache`) is reused only if SHA-256, scanner version, rules version, configuration fingerprint and the engine cache key (selected rule definitions, loaded threat intelligence, optional-engine paths/availability and YARA rule contents) all match, and `ERROR` results are never reused. ClamAV signature database updates are not tracked by the cache key; clear history or use `--no-history` after updating ClamAV signatures. History limits: `--limit` between 1 and 10,000.
+History is stored in SQLite at `<data dir>/history.db` by default. It stores result JSON and metadata, never copies of scanned files. A cached result (`--use-cache`) is reused only if SHA-256, scanner version, rules version, configuration fingerprint and the engine cache key (selected rule definitions, loaded threat intelligence, YARA library version and rule file contents, ClamAV executable identity and signature database file hashes) all match, and `ERROR` results are never reused. If an enabled engine's fingerprint cannot be read reliably, cache reuse is disabled for that scan. History limits: `--limit` between 1 and 10,000.
 
 ### `ratscan rules [list|validate|update]`
 
@@ -76,7 +76,7 @@ History is stored in SQLite at `<data dir>/history.db` by default. It stores res
 
 ### `ratscan engines [--json]`
 
-Shows optional engine availability and enablement (`yara`, `clamav`). Nothing is executed or downloaded.
+Shows optional engine availability and enablement (`yara`, `clamav`), including the configured ClamAV database path. Nothing is executed or downloaded.
 
 ### `ratscan version [--json]`
 
@@ -137,6 +137,7 @@ intel_source = ""                      # optional local intel JSON path
 [integrations]
 clamav_enabled = true
 clamav_path = ""                       # empty = find clamscan on PATH
+clamav_database = ""                   # empty = auto-discover; otherwise --database=<path>
 yara_enabled = true
 yara_rules_dir = ""                    # required for YARA to run
 ```
@@ -165,8 +166,8 @@ ratscan engines
 ratscan scan mod.jar --verbose
 ```
 
-- YARA runs only when `yara-python` is installed, `integrations.yara_enabled` is true, `enabled_analyzers` includes `optional`, and `integrations.yara_rules_dir` points at `.yar`/`.yara` files. Files up to 64 MiB are scanned.
-- ClamAV runs only for the root file when `clamscan` is found, `integrations.clamav_enabled` is true and `optional` is enabled. It is not run on archive members. Errors from ClamAV mark coverage incomplete and add a limitation.
+- YARA runs only when `yara-python` is installed, `integrations.yara_enabled` is true, `enabled_analyzers` includes `optional`, and `integrations.yara_rules_dir` points at `.yar`/`.yara` files (up to 512 rule files). Files up to 64 MiB are scanned. The YARA library version and rule contents are part of the cache key.
+- ClamAV runs only for the root file when `clamscan` is found, `integrations.clamav_enabled` is true and `optional` is enabled. It is not run on archive members. Errors from ClamAV mark coverage incomplete and add a limitation. Set `integrations.clamav_database` to pass `--database=<path>`; when empty, RATScan auto-discovers common ClamAV database directories for cache fingerprinting. The executable identity and database files are part of the cache key; if the database cannot be fingerprinted, cache reuse is disabled.
 
 ## Python API
 

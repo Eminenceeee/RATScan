@@ -266,6 +266,7 @@ def _analyze_python_ast(source: str, label: str, ctx: AnalysisContext) -> tuple[
                 aliases[local] = f"{module}.{alias.name}" if module else alias.name
     string_values: list[str] = []
     seen_strings: set[str] = set()
+    max_strings = max(0, int(getattr(ctx.limits, "max_strings", 20_000)))
     for node in ast.walk(tree):
         ctx.check_deadline()
         if isinstance(node, ast.Call):
@@ -282,7 +283,7 @@ def _analyze_python_ast(source: str, label: str, ctx: AnalysisContext) -> tuple[
                     detail=f"Python call at line {node.lineno}: {resolved}",
                 )
         elif isinstance(node, ast.Constant) and isinstance(node.value, str):
-            if node.value not in seen_strings:
+            if len(string_values) < max_strings and node.value not in seen_strings:
                 seen_strings.add(node.value)
                 string_values.append(node.value)
     return True, string_values

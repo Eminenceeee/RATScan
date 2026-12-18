@@ -5,25 +5,33 @@ from __future__ import annotations
 import fnmatch
 import gzip
 import hashlib
+import importlib
+import importlib.metadata
 import io
 import json
 import logging
 import os
+import re
+import stat
 import threading
 import time
 import uuid
-import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from ratscan import __version__
-from ratscan.archive import MemberPayload, analyze_archive
+from ratscan.archive import MemberPayload, analyze_archive, open_bounded_zip
 from ratscan.config import Config
 from ratscan.context import AnalysisContext, MetadataFile, ScanTimeout, sha256_file
 from ratscan.formats import FileType, detect_file_type
-from ratscan.integrations import find_clamav, run_optional_engines, yara_available
+from ratscan.integrations import (
+    MAX_YARA_RULE_FILES,
+    find_clamav,
+    run_optional_engines,
+    yara_available,
+)
 from ratscan.intel import IntelStore, load_intel
 from ratscan.java import analyzer as java_analyzer
 from ratscan.java.metadata import metadata_kind_for, normalize_archive_path
@@ -42,9 +50,271 @@ MAX_GZIP_OUTPUT_BYTES = 32 * 1024 * 1024
 NATIVE_EXTENSIONS = (".so", ".dll", ".dylib", ".exe", ".sys", ".msi", ".elf", ".o", ".a")
 STATIC_LIMITATION = "RATScan performs static analysis only and never executes scanned files."
 
+CLAMAV_DATABASE_EXTENSIONS = frozenset(
+    {
+        ".cvd",
+        ".cld",
+        ".cdb",
+        ".ndb",
+        ".hdb",
+        ".ldb",
+        ".sdb",
+        ".mdb",
+        ".msb",
+        ".pdb",
+        ".wdb",
+        ".crb",
+        ".cat",
+        ".fp",
+        ".ign",
+        ".ign2",
+    }
+)
+MAX_YARA_RULE_FILE_BYTES = 64 * 1024 * 1024
+_YARA_INCLUDE_RE = re.compile(rb'(?m)^[ \t]*include[ \t]+"([^"\r\n]+)"')
+_YARA_INCLUDE_LINE_RE = re.compile(rb"(?m)^[ \t]*include\b")
+
 
 def utc_now_iso() -> str:
     return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _yara_library_version() -> str | None:
+    """Return the installed yara-python version, or None if it is unknown."""
+    try:
+        version = importlib.metadata.version("yara-python")
+    except Exception:  # noqa: BLE001 - optional dependency metadata may be absent
+        version = None
+    if isinstance(version, str) and version.strip():
+        return version.strip()
+    try:
+        module = importlib.import_module("yara")
+    except Exception:  # noqa: BLE001 - optional engine is absent
+        return None
+    attribute = getattr(module, "__version__", None) or getattr(module, "VERSION", None)
+    if isinstance(attribute, str) and attribute.strip():
+        return attribute.strip()
+    return None
+
+
+def _yara_rule_files_fingerprint(
+    directory: Path, rule_files: list[Path], version: str
+) -> str | None:
+    """Hash rule files and any files they ``include``; None if not reliable."""
+    try:
+        root = directory.resolve()
+    except OSError:
+        return None
+    pending = list(rule_files)
+    seen: set[Path] = set()
+    collected: list[tuple[str, bytes]] = []
+    while pending:
+        path = pending.pop()
+        try:
+            resolved = path.resolve()
+            relative = resolved.relative_to(root)
+        except (OSError, ValueError):
+            return None
+        if resolved in seen:
+            continue
+        try:
+            info = resolved.stat()
+            if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_YARA_RULE_FILE_BYTES:
+                return None
+            content = resolved.read_bytes()
+        except OSError:
+            return None
+        seen.add(resolved)
+        if len(seen) > MAX_YARA_RULE_FILES:
+            return None
+        collected.append((relative.as_posix(), content))
+        matched_lines: set[int] = set()
+        for match in _YARA_INCLUDE_RE.finditer(content):
+            matched_lines.add(match.start())
+            target = os.fsdecode(match.group(1))
+            if not target.strip():
+                return None
+            pending.append((resolved.parent / target).resolve())
+        for line_match in _YARA_INCLUDE_LINE_RE.finditer(content):
+            if line_match.start() not in matched_lines:
+                return None
+    collected.sort(key=lambda item: item[0])
+    digest = hashlib.sha256()
+    digest.update(f"yara-python:{version}\0".encode("utf-8", "replace"))
+    for relative_name, content in collected:
+        digest.update(relative_name.encode("utf-8", "replace"))
+        digest.update(b"\0")
+        digest.update(hashlib.sha256(content).digest())
+        digest.update(b"\0")
+    return digest.hexdigest()
+
+
+def _yara_cache_state(config: Config) -> tuple[str, bool]:
+    """Return (fingerprint, reliable) for YARA inputs that affect scan results."""
+    if not config.integrations.yara_enabled or "optional" not in config.enabled_analyzers:
+        return "disabled", True
+    if not yara_available():
+        return "not-installed", True
+    version = _yara_library_version()
+    if version is None:
+        return "", False
+    raw_dir = config.integrations.yara_rules_dir.strip()
+    if not raw_dir:
+        return "unconfigured", True
+    directory = Path(raw_dir).expanduser()
+    try:
+        mode = os.stat(directory).st_mode
+    except FileNotFoundError:
+        return f"missing:{directory}", True
+    except OSError:
+        return "", False
+    if not stat.S_ISDIR(mode):
+        return f"not-a-directory:{directory}", True
+    try:
+        candidates = sorted(directory.iterdir(), key=lambda item: item.name)
+    except OSError:
+        return "", False
+    rule_files: list[Path] = []
+    for candidate in candidates:
+        try:
+            if candidate.suffix.lower() not in (".yar", ".yara") or not candidate.is_file():
+                continue
+        except OSError:
+            return "", False
+        rule_files.append(candidate)
+        if len(rule_files) > MAX_YARA_RULE_FILES:
+            return "", False
+    if not rule_files:
+        return f"empty:{directory}", True
+    fingerprint = _yara_rule_files_fingerprint(directory, rule_files, version)
+    if fingerprint is None:
+        return "", False
+    return fingerprint, True
+
+
+def _clamav_binary_identity(executable: str) -> tuple[int, int] | None:
+    try:
+        info = os.stat(executable)
+    except OSError:
+        return None
+    if not stat.S_ISREG(info.st_mode):
+        return None
+    return int(info.st_size), int(info.st_mtime_ns)
+
+
+def _clamav_database_candidates(executable: str) -> list[Path]:
+    home = Path.home()
+    candidates = [
+        Path("/var/lib/clamav"),
+        Path("/usr/local/share/clamav"),
+        Path("/usr/local/var/lib/clamav"),
+        Path("/opt/homebrew/var/lib/clamav"),
+        Path("/opt/local/share/clamav"),
+        home / ".local" / "share" / "clamav",
+    ]
+    if os.name == "nt":
+        program_files = os.environ.get("ProgramFiles", r"C:\Program Files")
+        candidates.insert(0, Path(program_files) / "ClamAV" / "database")
+    exe_dir = Path(executable).parent
+    candidates.extend(
+        [
+            exe_dir / "database",
+            exe_dir / "db",
+            exe_dir.parent / "share" / "clamav",
+            exe_dir.parent / "var" / "lib" / "clamav",
+        ]
+    )
+    return candidates
+
+
+def _discover_clamav_database(executable: str) -> Path | None:
+    seen: set[str] = set()
+    found: list[Path] = []
+    for candidate in _clamav_database_candidates(executable):
+        key = str(candidate)
+        if key in seen:
+            continue
+        seen.add(key)
+        try:
+            if not candidate.is_dir():
+                continue
+            for entry in candidate.iterdir():
+                if entry.suffix.lower() in CLAMAV_DATABASE_EXTENSIONS and entry.is_file():
+                    found.append(candidate)
+                    break
+        except OSError:
+            continue
+    if len(found) != 1:
+        # Zero or multiple candidate database directories are ambiguous; the
+        # cache must not guess which database ClamAV will actually load.
+        return None
+    return found[0]
+
+
+def _clamav_cache_state(config: Config) -> tuple[str, bool]:
+    """Return (fingerprint, reliable) for the ClamAV binary and signature DB."""
+    if not config.integrations.clamav_enabled or "optional" not in config.enabled_analyzers:
+        return "disabled", True
+    executable = find_clamav(config)
+    if executable is None:
+        return "not-installed", True
+    binary_identity = _clamav_binary_identity(executable)
+    if binary_identity is None:
+        return "", False
+    configured = config.integrations.clamav_database.strip()
+    if configured:
+        database_path: Path | None = Path(configured).expanduser()
+    else:
+        database_path = _discover_clamav_database(executable)
+        if database_path is None:
+            return "", False
+    try:
+        database_stat = os.stat(database_path)
+    except OSError:
+        return "", False
+    files: list[Path] = []
+    if stat.S_ISREG(database_stat.st_mode):
+        files = [database_path]
+    elif stat.S_ISDIR(database_stat.st_mode):
+        try:
+            entries = sorted(database_path.iterdir(), key=lambda item: item.name)
+        except OSError:
+            return "", False
+        for entry in entries:
+            try:
+                entry_stat = entry.stat()
+            except OSError:
+                return "", False
+            if (
+                stat.S_ISREG(entry_stat.st_mode)
+                and entry.suffix.lower() in CLAMAV_DATABASE_EXTENSIONS
+            ):
+                files.append(entry)
+    if not files:
+        return "", False
+    digest = hashlib.sha256()
+    digest.update(
+        f"clamav-bin:{executable}:{binary_identity[0]}:{binary_identity[1]}\0".encode(
+            "utf-8", "replace"
+        )
+    )
+    digest.update(f"database:{database_path}\0".encode("utf-8", "replace"))
+    for entry in files:
+        try:
+            entry_stat = os.stat(entry)
+            if not stat.S_ISREG(entry_stat.st_mode):
+                return "", False
+            file_digest = hashlib.sha256()
+            with entry.open("rb") as handle:
+                for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                    file_digest.update(chunk)
+        except OSError:
+            return "", False
+        digest.update(
+            f"{entry.name}|{entry_stat.st_size}|{entry_stat.st_mtime_ns}|"
+            f"{file_digest.hexdigest()}\0".encode("utf-8", "replace")
+        )
+    return digest.hexdigest(), True
 
 
 class ScanEngine:
@@ -70,7 +340,6 @@ class ScanEngine:
         )
         self._exclusions = tuple(self.config.exclusions)
         self._history_lock = threading.Lock()
-        self.cache_fingerprint = self._compute_cache_fingerprint()
 
     # ------------------------------------------------------------------
     # Public API
@@ -101,13 +370,18 @@ class ScanEngine:
             return self._error_result(path, f"Could not read file: {exc}", size=size)
         if save_history is None:
             save_history = self.config.history_enabled
-        if use_cache and self.config.history_enabled:
-            cached = self._lookup_cache(digest, path)
+        cache_key: str | None = None
+        if self.config.history_enabled or save_history:
+            cache_key, cache_reason = self._compute_cache_state()
+            if cache_key is None:
+                logger.debug("History cache reuse disabled for this scan: %s", cache_reason)
+        if use_cache and self.config.history_enabled and cache_key is not None:
+            cached = self._lookup_cache(digest, path, cache_key)
             if cached is not None:
                 return cached
         result = self._analyze(path, digest, size, started)
         if save_history:
-            self._save_history(result)
+            self._save_history(result, cache_key)
         return result
 
     def scan_targets(
@@ -363,22 +637,8 @@ class ScanEngine:
                 ctx.add_limitation("Archive analyzer is disabled by configuration.")
                 return
             try:
-                with zipfile.ZipFile(path) as archive:
-                    analyze_archive(
-                        archive,
-                        label,
-                        ctx,
-                        0,
-                        lambda payload: self._handle_member(payload, ctx),
-                        lambda payload: self._on_nested(payload, ctx),
-                    )
-            except (
-                zipfile.BadZipFile,
-                OSError,
-                RuntimeError,
-                ValueError,
-                NotImplementedError,
-            ) as exc:
+                handle = path.open("rb")
+            except OSError as exc:
                 ctx.add_signal(
                     "archive.malformed",
                     label,
@@ -388,6 +648,19 @@ class ScanEngine:
                 )
                 ctx.add_limitation(f"Archive could not be opened ({type(exc).__name__}).")
                 ctx.mark_incomplete()
+            else:
+                with handle:
+                    archive, _ = open_bounded_zip(handle, label, ctx, 0)
+                    if archive is not None:
+                        with archive:
+                            analyze_archive(
+                                archive,
+                                label,
+                                ctx,
+                                0,
+                                lambda payload: self._handle_member(payload, ctx),
+                                lambda payload: self._on_nested(payload, ctx),
+                            )
             if "java" in enabled:
                 java_analyzer.finalize(ctx)
             return
@@ -485,20 +758,10 @@ class ScanEngine:
     # Member and nested archive handling
     # ------------------------------------------------------------------
     def _on_nested(self, payload: MemberPayload, ctx: AnalysisContext) -> None:
-        try:
-            archive = zipfile.ZipFile(io.BytesIO(payload.data))
-        except (zipfile.BadZipFile, OSError, RuntimeError, ValueError, NotImplementedError) as exc:
-            ctx.add_signal(
-                "archive.malformed",
-                payload.label,
-                entry=payload.label,
-                source="archive",
-                detail=f"Cannot open nested archive: {type(exc).__name__}",
-            )
-            ctx.add_limitation(
-                f"Nested archive could not be opened ({type(exc).__name__}): {payload.name[:120]}"
-            )
-            ctx.mark_incomplete()
+        archive, _ = open_bounded_zip(
+            io.BytesIO(payload.data), payload.label, ctx, payload.depth + 1
+        )
+        if archive is None:
             return
         with archive:
             analyze_archive(
@@ -750,7 +1013,7 @@ class ScanEngine:
     # ------------------------------------------------------------------
     # History helpers
     # ------------------------------------------------------------------
-    def _lookup_cache(self, digest: str, path: Path) -> dict[str, Any] | None:
+    def _lookup_cache(self, digest: str, path: Path, cache_key: str) -> dict[str, Any] | None:
         try:
             from ratscan import history
         except Exception:  # noqa: BLE001
@@ -763,7 +1026,7 @@ class ScanEngine:
                     scanner_version=__version__,
                     rules_version=self.ruleset.version,
                     config_fingerprint=self.config.fingerprint(),
-                    cache_key=self.cache_fingerprint,
+                    cache_key=cache_key,
                 )
         except Exception as exc:  # noqa: BLE001
             logger.debug("History cache lookup failed: %s", exc)
@@ -777,26 +1040,27 @@ class ScanEngine:
         cached["name"] = path.name
         return cached
 
-    def _save_history(self, result: dict[str, Any]) -> None:
+    def _save_history(self, result: dict[str, Any], cache_key: str | None = None) -> None:
         try:
             from ratscan import history
         except Exception:  # noqa: BLE001
             return
+        key = cache_key if cache_key is not None else self._unusable_cache_key()
         try:
             with self._history_lock:
-                history.add_scan(
-                    history.default_db_path(self.config), result, cache_key=self.cache_fingerprint
-                )
+                history.add_scan(history.default_db_path(self.config), result, cache_key=key)
         except Exception as exc:  # noqa: BLE001
             logger.debug("Could not save scan history: %s", exc)
 
-    def _compute_cache_fingerprint(self) -> str:
-        """Fingerprint every input that can change a scan result.
+    def _unusable_cache_key(self) -> str:
+        return "unavailable:" + uuid.uuid4().hex
 
-        Covers the analysis configuration, the selected rule definitions, the
-        loaded threat intelligence and optional-engine inputs (executable path,
-        availability, YARA rule contents). It is stored separately from the
-        user-facing ``config_fingerprint``.
+    def _compute_cache_state(self) -> tuple[str | None, str]:
+        """Compute the current cache key and whether all inputs are fingerprinted.
+
+        Returns ``(key, reason)``. When ``key`` is ``None`` the optional-engine
+        inputs cannot be fingerprinted reliably, so cached results must not be
+        looked up or reused for this scan.
         """
         rules_payload = [
             {
@@ -815,14 +1079,18 @@ class ScanEngine:
             }
             for rule in sorted(self.selected_rules, key=lambda item: item.rule_id)
         ]
+        yara_hash, yara_reliable = _yara_cache_state(self.config)
+        clamav_hash, clamav_reliable = _clamav_cache_state(self.config)
         integration_payload = {
             "clamav_enabled": self.config.integrations.clamav_enabled,
             "clamav_configured_path": self.config.integrations.clamav_path,
+            "clamav_database": self.config.integrations.clamav_database,
             "clamav_resolved": find_clamav(self.config) or "",
+            "clamav_binary_and_database_hash": clamav_hash,
             "yara_enabled": self.config.integrations.yara_enabled,
             "yara_available": yara_available(),
             "yara_rules_dir": self.config.integrations.yara_rules_dir,
-            "yara_rules_hash": self._yara_rules_fingerprint(),
+            "yara_rules_hash": yara_hash,
         }
         payload = {
             "config": self.config.fingerprint(),
@@ -832,29 +1100,12 @@ class ScanEngine:
             "integrations": integration_payload,
         }
         raw = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str)
-        return hashlib.sha256(raw.encode("utf-8")).hexdigest()
-
-    def _yara_rules_fingerprint(self) -> str:
-        raw_dir = self.config.integrations.yara_rules_dir
-        if not raw_dir:
-            return ""
-        directory = Path(raw_dir).expanduser()
-        digest = hashlib.sha256()
-        found = False
-        try:
-            candidates = sorted(directory.iterdir()) if directory.is_dir() else []
-        except OSError:
-            return "unreadable"
-        for candidate in candidates:
-            if candidate.suffix.lower() not in (".yar", ".yara") or not candidate.is_file():
-                continue
-            found = True
-            digest.update(candidate.name.encode("utf-8", "replace"))
-            try:
-                digest.update(candidate.read_bytes())
-            except OSError:
-                digest.update(b"<unreadable>")
-        return digest.hexdigest() if found else ""
+        key = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+        if not yara_reliable:
+            return None, "YARA rule content fingerprint is unavailable"
+        if not clamav_reliable:
+            return None, "ClamAV binary or signature-database fingerprint is unavailable"
+        return key, ""
 
     # ------------------------------------------------------------------
     # Results for edge cases

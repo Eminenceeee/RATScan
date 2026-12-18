@@ -49,7 +49,7 @@ python -m ratscan scan path/to/file.jar
 | `dev` | `pip install -e ".[dev]"` | pytest, Ruff, build |
 | `yara` | `pip install "ratscan[yara]"` | Optional YARA rule matching (`yara-python`) |
 
-ClamAV is not a Python dependency. Install ClamAV with your system package manager and make sure `clamscan` is on `PATH`, or set `integrations.clamav_path` in configuration. If neither optional engine is installed, scans still work; `ratscan engines` reports availability.
+ClamAV is not a Python dependency. Install ClamAV with your system package manager and make sure `clamscan` is on `PATH`, or set `integrations.clamav_path` in configuration. Set `integrations.clamav_database` if the signature database is not in a standard location; it is passed as `--database=<path>` and fingerprinted for cache invalidation. If neither optional engine is installed, scans still work; `ratscan engines` reports availability.
 
 ## Platform notes
 

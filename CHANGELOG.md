@@ -2,6 +2,24 @@
 
 All notable changes to RATScan are documented in this file. The project follows a `MAJOR.MINOR.PATCH` version scheme for the application and a date-based `YYYY.MM.N` version for the built-in rule pack.
 
+## [Unreleased]
+
+Security hardening and validation pass before the 1.0.0 merge.
+
+### Security
+
+- Archive inspection now validates the ZIP end-of-central-directory and Zip64 records with bounded seeks before `zipfile.ZipFile` is constructed. EOCD and Zip64 record selection mirrors `zipfile._EndRecData`/`_EndRecData64` exactly (including always honouring a valid Zip64 locator and using the same search window), so crafted parser differentials cannot make preflight validate different metadata than `zipfile` parses. Declared entry counts above `max_archive_entries`, oversized central directories (capped at `min(64 MiB, entries * 512 + 64 KiB)`), out-of-bounds offsets, multi-disk archives, corrupt Zip64 records, Zip64 sentinels without a locator and truncated archives are rejected or reported as malformed before the central directory is materialised. Nested archives use the same preflight; the legacy `scanner.inspect_zip` path shares it.
+- Rule updater now handles redirects manually (limit 5, 45 s total, 20 s per hop). Every hop must be HTTPS; HTTP downgrades, embedded credentials, control characters, redirect loops and non-public destinations are refused. Hostnames are resolved once, all resolved addresses must be public (localhost, private, loopback, link-local, CGNAT, multicast, reserved, unspecified and IPv4-mapped private IPv6 are blocked), and connections dial the validated IP address while TLS still verifies the original hostname, preventing DNS rebinding. The connected peer address is checked again. Non-200 responses and over-limit bodies are rejected. The overall 45 s deadline is enforced during response reads by reading bounded chunks with socket timeouts capped to the remaining time.
+- Updater pack handling rejects Windows reserved rule file names and invalid characters, duplicate manifest paths, packs whose total size exceeds 32 MiB, manifest or rule files reached through symlinks that escape the local source directory, and deeply nested JSON (reported as `UpdateError` instead of `RecursionError`).
+- Cache reuse now computes a fresh cache state on every scan. It covers the YARA library version, sorted rule file names and their full contents, including files referenced by YARA `include` directives inside the rules directory (includes outside the directory or unresolved makes the fingerprint unreliable), and the ClamAV executable identity plus configured or auto-discovered signature database files (names, sizes, modification times and full streamed content hashes for every file). Auto-discovery must find exactly one candidate database directory; zero or multiple candidates makes the fingerprint unreliable. If an enabled engine's fingerprint cannot be read reliably (unreadable rule files, unknown YARA library version, unreadable or too many YARA rule files, missing/unreadable/empty/ambiguous ClamAV database), cache reuse is disabled and the scan is saved under a unique non-reusable key.
+- Codebase review hardening: bounded PE section entropy sampling and total entropy budget, import/delay-import thunk attempt caps, embedded PE candidate cap, class-file field/method/attribute count caps, Python AST string collection cap, robust ClamAV output decoding and metadata error handling, prefix-correct JAR signature file detection, CLI size parsing overflow handling, and rule validation caps for condition depth, condition node count, regex length, tests and evidence keys.
+
+### Added
+
+- `integrations.clamav_database` configuration option; when set, ClamAV runs with `--database=<path>` and the cache fingerprints that database.
+- Regression tests for malformed archives, extreme central directories, Zip64 and multi-disk edge cases, redirect attacks, private-network destinations, DNS pinning, updater path handling and YARA/ClamAV cache invalidation.
+- Test suite expanded from 285 to 407 tests.
+
 ## [1.0.0] — 2026-12-18
 
 First public release preparation. See [docs/RELEASE_NOTES_1.0.0.md](docs/RELEASE_NOTES_1.0.0.md) for details.

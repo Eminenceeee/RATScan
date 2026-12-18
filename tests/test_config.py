@@ -45,6 +45,7 @@ def test_full_valid_config_from_dict():
         "integrations": {
             "clamav_enabled": False,
             "clamav_path": "/usr/bin/clamscan",
+            "clamav_database": "/var/lib/clamav",
             "yara_enabled": True,
             "yara_rules_dir": "/tmp/yara",
         },
@@ -61,6 +62,7 @@ def test_full_valid_config_from_dict():
     assert config.history_database == "custom.db"
     assert config.log_level == "DEBUG"
     assert config.integrations.clamav_path == "/usr/bin/clamscan"
+    assert config.integrations.clamav_database == "/var/lib/clamav"
     data = config_to_dict(config)
     assert data["limits"]["max_archive_entries"] == 100
     assert data["fingerprint"] == config.fingerprint()
@@ -90,6 +92,7 @@ def test_full_valid_config_from_dict():
         ({"logging": {"level": "LOUD"}}, "logging.level"),
         ({"updates": {"rules_source": 1}}, "must be str"),
         ({"integrations": {"clamav_enabled": 1}}, "bool"),
+        ({"integrations": {"clamav_database": 5}}, "must be str"),
         ({"integrations": {"mystery": True}}, "Unknown integrations key"),
     ],
 )

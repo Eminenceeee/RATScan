@@ -295,6 +295,62 @@ def test_analyze_pe_direct_context():
     assert ctx.signals.count("pe.category.process_injection") >= 1 or ctx.signals.has("pe.import")
 
 
+def test_pe_section_entropy_is_sampled_within_budget(monkeypatch):
+    import ratscan.pe as pe_module
+
+    data = build_pe(extra_section={"name": ".big", "data": b"A" * 4096})
+    sizes = []
+    original_entropy = pe_module._entropy
+
+    def spy(sample):
+        sizes.append(len(sample))
+        return original_entropy(sample)
+
+    monkeypatch.setattr(pe_module, "MAX_ENTROPY_SAMPLE_BYTES", 64)
+    monkeypatch.setattr(pe_module, "_entropy", spy)
+    info = parse_pe(data)
+    assert sizes
+    assert max(sizes) <= 64
+    big_section = next(section for section in info["sections"] if section["name"] == ".big")
+    assert big_section["data_available"] == 4096
+
+
+def test_pe_total_entropy_budget_is_enforced(monkeypatch):
+    import ratscan.pe as pe_module
+
+    data = build_pe(extra_section={"name": ".big", "data": b"ABC" * 4096})
+    monkeypatch.setattr(pe_module, "MAX_ENTROPY_SAMPLE_BYTES", 128)
+    monkeypatch.setattr(pe_module, "MAX_ENTROPY_TOTAL_BYTES", 30)
+    info = parse_pe(data)
+    assert any("entropy sampling limit" in warning.lower() for warning in info["warnings"])
+
+
+def test_pe_import_thunk_attempts_are_capped(monkeypatch):
+    import ratscan.pe as pe_module
+
+    data = build_pe(imports={"KERNEL32.dll": [f"Func{index}" for index in range(10)]})
+    monkeypatch.setattr(pe_module, "MAX_IMPORTS", 3)
+    info = parse_pe(data)
+    assert sum(len(names) for names in info["imports"].values()) == 3
+    assert any("Import count limit" in warning for warning in info["warnings"])
+
+
+def test_find_embedded_pe_candidate_scan_is_bounded(monkeypatch):
+    import ratscan.pe as pe_module
+
+    calls = []
+    original_u32 = pe_module._u32
+
+    def spy(data, offset):
+        calls.append(offset)
+        return original_u32(data, offset)
+
+    monkeypatch.setattr(pe_module, "MAX_EMBEDDED_PE_CANDIDATES", 5)
+    monkeypatch.setattr(pe_module, "_u32", spy)
+    assert pe_module._find_embedded_pe(b"MZ" * 10_000) == []
+    assert len(calls) <= 5
+
+
 def test_scan_pe_respects_analyzer_toggle(tmp_path):
     config = Config(
         history_enabled=False,

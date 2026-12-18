@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import os
 import stat
+import sys
+import types
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
@@ -312,3 +315,374 @@ def test_engine_findings_have_evidence_labels(tmp_path):
     clam = [f for f in result["findings"] if f["source"] == "clamav"][0]
     assert clam["evidence"][0]["location"] == "with-webhook.txt"
     assert clam["location"] == "with-webhook.txt"
+
+
+# ---------------------------------------------------------------------------
+# Cache fingerprinting for optional integrations
+# ---------------------------------------------------------------------------
+
+
+def _install_fake_yara(monkeypatch):
+    class NoMatches:
+        def match(self, data):
+            return []
+
+    fake_module = types.SimpleNamespace(compile=lambda **kwargs: NoMatches(), __version__="4.5.0")
+    monkeypatch.setitem(sys.modules, "yara", fake_module)
+    import ratscan.engine as engine_module
+    import ratscan.integrations as integrations
+
+    monkeypatch.setattr(integrations, "yara_available", lambda: True)
+    monkeypatch.setattr(engine_module, "yara_available", lambda: True)
+    return fake_module
+
+
+def test_cache_is_invalidated_when_yara_rule_content_changes(tmp_path, monkeypatch):
+    _install_fake_yara(monkeypatch)
+    rules_dir = tmp_path / "yara"
+    rules_dir.mkdir()
+    rule_file = rules_dir / "rule.yar"
+    rule_file.write_text("rule test { condition: true }", encoding="utf-8")
+    config = Config(
+        history_enabled=True,
+        integrations=IntegrationConfig(
+            clamav_enabled=False, yara_enabled=True, yara_rules_dir=str(rules_dir)
+        ),
+    )
+    jar = make_clean_fabric_jar(tmp_path / "clean.jar")
+    engine = ScanEngine(config)
+    first = engine.scan_file(jar, use_cache=True)
+    assert first["verdict"] == "CLEAN"
+    assert first.get("from_cache") is False
+    cached = engine.scan_file(jar, use_cache=True)
+    assert cached.get("from_cache") is True
+
+    rule_file.write_text("rule test { condition: true } // changed", encoding="utf-8")
+    fresh = engine.scan_file(jar, use_cache=True)
+    assert fresh.get("from_cache") is False
+    assert fresh["verdict"] == "CLEAN"
+
+    rule_file.write_text("rule other { condition: false } // version two", encoding="utf-8")
+    fresh_again = engine.scan_file(jar, use_cache=True)
+    assert fresh_again.get("from_cache") is False
+
+
+def test_cache_is_not_reused_when_yara_rules_are_unreadable(tmp_path, monkeypatch):
+    import ratscan.engine as engine_module
+
+    _install_fake_yara(monkeypatch)
+    rules_dir = tmp_path / "yara"
+    rules_dir.mkdir()
+    rule_file = rules_dir / "rule.yar"
+    rule_file.write_text("rule test { condition: true }", encoding="utf-8")
+    config = Config(
+        history_enabled=True,
+        integrations=IntegrationConfig(
+            clamav_enabled=False, yara_enabled=True, yara_rules_dir=str(rules_dir)
+        ),
+    )
+    jar = make_clean_fabric_jar(tmp_path / "clean.jar")
+    original_open = Path.open
+
+    def guarded_open(self, *args, **kwargs):
+        if self == rule_file:
+            raise PermissionError("denied")
+        return original_open(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", guarded_open)
+    assert engine_module._yara_cache_state(config) == ("", False)
+    engine = ScanEngine(config)
+    first = engine.scan_file(jar, use_cache=True)
+    assert first.get("from_cache") is False
+    second = engine.scan_file(jar, use_cache=True)
+    assert second.get("from_cache") is False
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX shell stub is used for the fake ClamAV engine")
+def test_cache_is_invalidated_when_clamav_database_changes(tmp_path):
+    executable = make_fake_clamscan(tmp_path, "exit 0\n")
+    database = tmp_path / "clamdb"
+    database.mkdir()
+    main_db = database / "main.cvd"
+    main_db.write_bytes(b"ClamAV-VDB:test:1")
+    config = Config(
+        history_enabled=True,
+        integrations=IntegrationConfig(
+            clamav_enabled=True,
+            clamav_path=executable,
+            clamav_database=str(database),
+            yara_enabled=False,
+        ),
+    )
+    jar = make_clean_fabric_jar(tmp_path / "clean.jar")
+    engine = ScanEngine(config)
+    first = engine.scan_file(jar, use_cache=True)
+    assert first["verdict"] == "CLEAN"
+    assert first.get("from_cache") is False
+    cached = engine.scan_file(jar, use_cache=True)
+    assert cached.get("from_cache") is True
+
+    main_db.write_bytes(b"ClamAV-VDB:test:2-updated")
+    updated = engine.scan_file(jar, use_cache=True)
+    assert updated.get("from_cache") is False
+
+    (database / "daily.ndb").write_bytes(b"Test.Sig:0:*:41424344")
+    added = engine.scan_file(jar, use_cache=True)
+    assert added.get("from_cache") is False
+    cached_again = engine.scan_file(jar, use_cache=True)
+    assert cached_again.get("from_cache") is True
+
+    (database / "daily.ndb").unlink()
+    removed = engine.scan_file(jar, use_cache=True)
+    # The database state now matches the earlier main.cvd-only scan, so that
+    # matching cached result is safe to reuse.
+    assert removed.get("from_cache") is True
+    assert removed["cached_scan_id"] == updated["scan_id"]
+    main_db.write_bytes(b"ClamAV-VDB:test:3-updated-again")
+    reupdated = engine.scan_file(jar, use_cache=True)
+    assert reupdated.get("from_cache") is False
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX shell stub is used for the fake ClamAV engine")
+@pytest.mark.parametrize("database_kind", ["empty", "missing"])
+def test_cache_is_not_reused_when_clamav_database_is_unavailable(tmp_path, database_kind):
+    executable = make_fake_clamscan(tmp_path, "exit 0\n")
+    database = tmp_path / "clamdb"
+    if database_kind == "empty":
+        database.mkdir()
+    config = Config(
+        history_enabled=True,
+        integrations=IntegrationConfig(
+            clamav_enabled=True,
+            clamav_path=executable,
+            clamav_database=str(database),
+            yara_enabled=False,
+        ),
+    )
+    jar = make_clean_fabric_jar(tmp_path / "clean.jar")
+    engine = ScanEngine(config)
+    first = engine.scan_file(jar, use_cache=True)
+    assert first.get("from_cache") is False
+    second = engine.scan_file(jar, use_cache=True)
+    assert second.get("from_cache") is False
+
+
+def test_cache_is_reused_when_enabled_engine_is_not_installed(tmp_path):
+    config = Config(
+        history_enabled=True,
+        integrations=IntegrationConfig(
+            clamav_enabled=True,
+            clamav_path=str(tmp_path / "missing-clamscan"),
+            yara_enabled=False,
+        ),
+    )
+    jar = make_clean_fabric_jar(tmp_path / "clean.jar")
+    first = ScanEngine(config).scan_file(jar, use_cache=True)
+    assert first.get("from_cache") is False
+    second = ScanEngine(config).scan_file(jar, use_cache=True)
+    assert second.get("from_cache") is True
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX shell stub is used for the fake ClamAV engine")
+def test_clamav_database_option_is_passed_to_command(tmp_path):
+    args_file = tmp_path / "args.txt"
+    executable = make_fake_clamscan(tmp_path, f'printf "%s\\n" "$@" > "{args_file}"\nexit 0\n')
+    database = tmp_path / "custom-db"
+    database.mkdir()
+    (database / "main.cvd").write_bytes(b"ClamAV-VDB:test:1")
+    config = Config(
+        history_enabled=False,
+        integrations=IntegrationConfig(
+            clamav_enabled=True,
+            clamav_path=executable,
+            clamav_database=str(database),
+            yara_enabled=False,
+        ),
+    )
+    target = tmp_path / "sample.bin"
+    target.write_bytes(b"data")
+    ScanEngine(config).scan_file(target)
+    arguments = args_file.read_text(encoding="utf-8").splitlines()
+    assert f"--database={database}" in arguments
+    assert arguments[0] == "--no-summary"
+    assert arguments[-1] == str(target.resolve())
+
+
+def test_engine_statuses_include_clamav_database(base_config):
+    config = replace(
+        base_config,
+        integrations=replace(base_config.integrations, clamav_database="/var/lib/clamav"),
+    )
+    statuses = {item["name"]: item for item in engine_statuses(config)}
+    assert statuses["clamav"]["database"] == "/var/lib/clamav"
+
+
+def test_cache_is_invalidated_when_yara_library_version_changes(tmp_path, monkeypatch):
+    fake_module = _install_fake_yara(monkeypatch)
+    import ratscan.engine as engine_module
+
+    def fake_version(name):
+        if name == "yara-python":
+            raise engine_module.importlib.metadata.PackageNotFoundError(name)
+        return "0"
+
+    monkeypatch.setattr(engine_module.importlib.metadata, "version", fake_version)
+    rules_dir = tmp_path / "yara"
+    rules_dir.mkdir()
+    (rules_dir / "rule.yar").write_text("rule test { condition: true }", encoding="utf-8")
+    config = Config(
+        history_enabled=True,
+        integrations=IntegrationConfig(
+            clamav_enabled=False, yara_enabled=True, yara_rules_dir=str(rules_dir)
+        ),
+    )
+    jar = make_clean_fabric_jar(tmp_path / "clean.jar")
+    engine = ScanEngine(config)
+    assert engine.scan_file(jar, use_cache=True).get("from_cache") is False
+    assert engine.scan_file(jar, use_cache=True).get("from_cache") is True
+    fake_module.__version__ = "4.5.1"
+    fresh = engine.scan_file(jar, use_cache=True)
+    assert fresh.get("from_cache") is False
+
+
+def test_cache_tracks_yara_include_files_and_rejects_external_includes(tmp_path, monkeypatch):
+    import ratscan.engine as engine_module
+
+    _install_fake_yara(monkeypatch)
+    rules_dir = tmp_path / "yara"
+    rules_dir.mkdir()
+    extra = rules_dir / "extra.yar"
+    extra.write_text("rule extra { condition: true }", encoding="utf-8")
+    main_rule = rules_dir / "main.yar"
+    main_rule.write_text('include "extra.yar"\nrule main { condition: true }', encoding="utf-8")
+    config = Config(
+        history_enabled=True,
+        integrations=IntegrationConfig(
+            clamav_enabled=False, yara_enabled=True, yara_rules_dir=str(rules_dir)
+        ),
+    )
+    jar = make_clean_fabric_jar(tmp_path / "clean.jar")
+    engine = ScanEngine(config)
+    assert engine.scan_file(jar, use_cache=True).get("from_cache") is False
+    assert engine.scan_file(jar, use_cache=True).get("from_cache") is True
+    extra.write_text("rule extra { condition: false } // changed", encoding="utf-8")
+    fresh = engine.scan_file(jar, use_cache=True)
+    assert fresh.get("from_cache") is False
+
+    outside = tmp_path / "outside.yar"
+    outside.write_text("rule outside { condition: true }", encoding="utf-8")
+    main_rule.write_text(
+        'include "../outside.yar"\nrule main { condition: true }', encoding="utf-8"
+    )
+    assert engine_module._yara_cache_state(config) == ("", False)
+    again = engine.scan_file(jar, use_cache=True)
+    assert again.get("from_cache") is False
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX shell stub is used for the fake ClamAV engine")
+def test_cache_is_invalidated_when_clamav_binary_changes(tmp_path):
+    executable = make_fake_clamscan(tmp_path, "exit 0\n")
+    database = tmp_path / "clamdb"
+    database.mkdir()
+    (database / "main.cvd").write_bytes(b"ClamAV-VDB:test:1")
+    config = Config(
+        history_enabled=True,
+        integrations=IntegrationConfig(
+            clamav_enabled=True,
+            clamav_path=executable,
+            clamav_database=str(database),
+            yara_enabled=False,
+        ),
+    )
+    jar = make_clean_fabric_jar(tmp_path / "clean.jar")
+    engine = ScanEngine(config)
+    assert engine.scan_file(jar, use_cache=True).get("from_cache") is False
+    assert engine.scan_file(jar, use_cache=True).get("from_cache") is True
+    make_fake_clamscan(tmp_path, "exit 0\n# updated binary\n")
+    fresh = engine.scan_file(jar, use_cache=True)
+    assert fresh.get("from_cache") is False
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX shell stub is used for the fake ClamAV engine")
+def test_cache_detects_large_clamav_database_change_with_same_mtime(tmp_path):
+    executable = make_fake_clamscan(tmp_path, "exit 0\n")
+    database = tmp_path / "clamdb"
+    database.mkdir()
+    main_db = database / "main.cvd"
+    chunk = b"A" * (1024 * 1024)
+    with main_db.open("wb") as handle:
+        for _ in range(33):
+            handle.write(chunk)
+    config = Config(
+        history_enabled=True,
+        integrations=IntegrationConfig(
+            clamav_enabled=True,
+            clamav_path=executable,
+            clamav_database=str(database),
+            yara_enabled=False,
+        ),
+    )
+    jar = make_clean_fabric_jar(tmp_path / "clean.jar")
+    engine = ScanEngine(config)
+    assert engine.scan_file(jar, use_cache=True).get("from_cache") is False
+    assert engine.scan_file(jar, use_cache=True).get("from_cache") is True
+    original_stat = main_db.stat()
+    with main_db.open("r+b") as handle:
+        handle.seek(-1, 2)
+        handle.write(b"B")
+    os.utime(main_db, ns=(original_stat.st_atime_ns, original_stat.st_mtime_ns))
+    assert main_db.stat().st_mtime_ns == original_stat.st_mtime_ns
+    assert main_db.stat().st_size == original_stat.st_size
+    fresh = engine.scan_file(jar, use_cache=True)
+    assert fresh.get("from_cache") is False
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX shell stub is used for the fake ClamAV engine")
+def test_cache_uses_unambiguous_autodiscovered_clamav_database(tmp_path, monkeypatch):
+    import ratscan.engine as engine_module
+
+    executable = make_fake_clamscan(tmp_path, "exit 0\n")
+    database = tmp_path / "auto-db"
+    database.mkdir()
+    (database / "main.cvd").write_bytes(b"ClamAV-VDB:auto:1")
+    monkeypatch.setattr(engine_module, "_clamav_database_candidates", lambda executable: [database])
+    config = Config(
+        history_enabled=True,
+        integrations=IntegrationConfig(
+            clamav_enabled=True, clamav_path=executable, yara_enabled=False
+        ),
+    )
+    jar = make_clean_fabric_jar(tmp_path / "clean.jar")
+    engine = ScanEngine(config)
+    assert engine.scan_file(jar, use_cache=True).get("from_cache") is False
+    assert engine.scan_file(jar, use_cache=True).get("from_cache") is True
+    (database / "main.cvd").write_bytes(b"ClamAV-VDB:auto:2")
+    fresh = engine.scan_file(jar, use_cache=True)
+    assert fresh.get("from_cache") is False
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX shell stub is used for the fake ClamAV engine")
+def test_cache_disabled_when_clamav_database_discovery_is_ambiguous(tmp_path, monkeypatch):
+    import ratscan.engine as engine_module
+
+    executable = make_fake_clamscan(tmp_path, "exit 0\n")
+    first_db = tmp_path / "db1"
+    second_db = tmp_path / "db2"
+    first_db.mkdir()
+    second_db.mkdir()
+    (first_db / "main.cvd").write_bytes(b"ClamAV-VDB:one")
+    (second_db / "main.cvd").write_bytes(b"ClamAV-VDB:two")
+    monkeypatch.setattr(
+        engine_module, "_clamav_database_candidates", lambda executable: [first_db, second_db]
+    )
+    config = Config(
+        history_enabled=True,
+        integrations=IntegrationConfig(
+            clamav_enabled=True, clamav_path=executable, yara_enabled=False
+        ),
+    )
+    jar = make_clean_fabric_jar(tmp_path / "clean.jar")
+    engine = ScanEngine(config)
+    assert engine.scan_file(jar, use_cache=True).get("from_cache") is False
+    second = engine.scan_file(jar, use_cache=True)
+    assert second.get("from_cache") is False

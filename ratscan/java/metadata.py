@@ -789,7 +789,7 @@ class MetadataAnalyzer:
                     or upper.endswith(".EC")
                 ):
                     signature_files.append(f"{archive_label}!{entry}")
-            if any(f"{archive_label}!" in item for item in signature_files):
+            if any(item.startswith(f"{archive_label}!") for item in signature_files):
                 signed_archives += 1
         self.summary["signature_files"] = sorted(set(signature_files))[:50]
         self.summary["signed"] = bool(signature_files)

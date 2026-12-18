@@ -235,3 +235,18 @@ def test_empty_script_file(engine, tmp_path):
 def test_script_formats_identified(engine, tmp_path, name, content, expected_format):
     result = write_and_scan(engine, tmp_path, name, content)
     assert result["format"] == expected_format
+
+
+def test_python_ast_string_collection_is_capped():
+    from dataclasses import replace
+
+    from ratscan.config import Config, Limits
+    from ratscan.context import AnalysisContext
+    from ratscan.scripts import _analyze_python_ast
+
+    source = "\n".join(f'x{index} = "unique-{index}"' for index in range(100))
+    limits = replace(Limits(), max_strings=5)
+    ctx = AnalysisContext("many_strings.py", limits, config=Config())
+    parsed, strings = _analyze_python_ast(source, "many_strings.py", ctx)
+    assert parsed is True
+    assert len(strings) == 5

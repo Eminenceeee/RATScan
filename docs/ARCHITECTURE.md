@@ -28,7 +28,7 @@ RATScan is a local-first static analysis pipeline. It reads a file as bytes, rou
 | `formats.py` | Magic-byte/extension detection, script language labels, format descriptions |
 | `stringextract.py` | Bounded ASCII/UTF-16 string extraction |
 | `textscan.py` | URL extraction and classification, keyword patterns, Base64/hex blob inspection, URL redaction |
-| `archive.py` | ZIP/JAR central-directory inspection, streaming member reads, safety and resource checks |
+| `archive.py` | ZIP/JAR central-directory preflight, bounded inspection, streaming member reads, safety and resource checks |
 | `java/classfile.py` | Bounds-checked class-file parser and bytecode instruction walker |
 | `java/analyzer.py` | API classification, signal creation per class/method, finalisation |
 | `java/metadata.py` | Metadata kind detection, YAML subset parser, metadata parsing and validation |
@@ -53,14 +53,14 @@ RATScan is a local-first static analysis pipeline. It reads a file as bytes, rou
 Every scanned file, archive member name, metadata field, script, and downloaded or local rule pack is untrusted input.
 
 - **No execution**: scanned files are opened for reading only. Python source is parsed with `ast`, never imported. Java classes are data structures, never loaded into a JVM. Packed or native code is never run.
-- **No extraction**: archive members are streamed in memory under a per-member read limit. Nothing is written to disk from a scanned archive.
+- **No extraction**: archive members are streamed in memory under a per-member read limit. Nothing is written to disk from a scanned archive. Before `zipfile` opens an archive, a bounded preflight reads only the end-of-central-directory/Zip64 records using the same selection rules as `zipfile` and checks the declared entry count, central-directory size and offsets against the configured limits and the file bounds, so an attacker-declared huge central directory is never materialised. A lying EOCD that declares a small count still cannot make `zipfile` parse more than the bounded central-directory byte cap, and `run()` truncates entries at `max_archive_entries`.
 - **Bounds everywhere**: every parser validates offsets, lengths, counts and buffer sizes. Class files, PE files, YAML, TOML and JSON parsing are wrapped so a malformed input produces a finding, limitation or `ERROR` result instead of an uncaught exception.
 - **Isolation per member**: analyzer exceptions inside archives are caught, recorded as a limitation and do not fail the whole scan. A per-file deadline (`timeout_seconds`) is checked in loops and raises `ScanTimeout`, which becomes a limitation plus incomplete coverage.
 - **Limits cannot be silently disabled**: `Limits` is a frozen dataclass; `config.py` validates minimums and hard ceilings for every limit.
 - **Secrets in evidence**: webhook and bot tokens are redacted before they enter a signal; evidence contains short excerpts, not complete files.
-- **Updates**: pack files must be `rules/<name>.json` or `intel.json`; paths are checked for traversal; hashes must match the manifest; rules are parsed and self-tested before an atomic staged replacement of `data_dir()/rules`; URL updates require HTTPS and the manifest SHA-256.
-- **Optional engines**: ClamAV uses a fixed argv, `shell=False`, `stdin=DEVNULL`, timeout and input size cap. YARA rules are loaded only from the configured directory. A detection is only created from an engine that actually executed.
-- **History**: SQLite queries use parameters; stored data is the result JSON and metadata, not file contents; cache validity requires matching hash, scanner version, rules version and configuration fingerprint and never reuses `ERROR`.
+- **Updates**: pack files must be `rules/<name>.json` or `intel.json`; paths are checked for traversal, Windows reserved names, duplicates and total size; hashes must match the manifest; rules are parsed and self-tested before an atomic staged replacement of `data_dir()/rules`; URL updates require HTTPS and the manifest SHA-256. Redirects are followed manually, only to HTTPS URLs on public addresses; each hostname is resolved once, all addresses must be public, and the connection is pinned to a validated IP while TLS verifies the original hostname.
+- **Optional engines**: ClamAV uses a fixed argv, `shell=False`, `stdin=DEVNULL`, timeout and input size cap; an optional `--database=<path>` comes from `integrations.clamav_database`. YARA rules are loaded only from the configured directory, with a cap of 512 rule files. A detection is only created from an engine that actually executed.
+- **History**: SQLite queries use parameters; stored data is the result JSON and metadata, not file contents; cache validity requires matching hash, scanner version, rules version, configuration fingerprint and optional-engine fingerprints and never reuses `ERROR`.
 
 ## Coverage model
 
@@ -89,10 +89,12 @@ Collection reports produced by `reporting.build_report` contain `tool`, `version
 
 - Database: `data_dir()/history.db`, or `history.database` in configuration, or `RATSCAN_HISTORY_DB`.
 - Each scanned file is saved as a row with metadata, findings summary, the full result JSON, the user-facing `config_fingerprint` and a separate `cache_key`.
-- `cache_key` (computed by `ScanEngine._compute_cache_fingerprint`) covers the analysis configuration, the full selected rule definitions, the loaded threat-intelligence store (domains, IPs, hashes, version and sources) and optional-engine inputs (enablement, resolved ClamAV path, YARA availability, rules directory and contents of its `.yar`/`.yara` files).
+- The cache state is computed fresh for each scan (`ScanEngine._compute_cache_state`). It covers the analysis configuration, the full selected rule definitions, the loaded threat-intelligence store (domains, IPs, hashes, version and sources) and optional-engine inputs:
+  - YARA: enabled/availability state, `yara-python` version (package metadata or module version; unknown version disables caching), and the sorted `.yar`/`.yara` rule file names and full contents, including files referenced by YARA `include` directives that resolve inside the rules directory (up to 512 files). Includes outside the directory, unresolved includes or unquoted include directives make the fingerprint unreliable.
+  - ClamAV: enabled state, executable path and identity (size and modification time), the configured or auto-discovered database path, and the recognised database files' names, sizes, modification times and full streamed SHA-256 content hashes. Auto-discovery only succeeds when exactly one candidate database directory exists; zero or multiple candidates makes the fingerprint unreliable.
+- If an enabled engine's inputs cannot be fingerprinted reliably (for example unreadable or more than 512 YARA rule files, an unknown YARA version, or a missing, unreadable, empty or ambiguous ClamAV database), `_compute_cache_state` returns no key. Cache lookup is skipped, the live result is saved under a unique `unavailable:<random>` key and no later scan can reuse it.
 - `find_valid_scan` matches SHA-256, scanner version, rules version, configuration fingerprint, `cache_key` and `verdict != 'ERROR'`, newest first.
 - Cached results keep their original `scan_id`, get `from_cache: true` and keep `cached_scan_id`.
-- ClamAV database freshness is maintained by ClamAV itself and is not fingerprinted; after updating ClamAV signatures, clear history or scan with `--no-history` if you rely on cache reuse.
 
 ## Extension points
 

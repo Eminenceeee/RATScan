@@ -105,6 +105,7 @@ DEFAULT_LIMITS_SECTION = {
 class IntegrationConfig:
     clamav_enabled: bool = True
     clamav_path: str = ""
+    clamav_database: str = ""
     yara_enabled: bool = True
     yara_rules_dir: str = ""
 
@@ -364,13 +365,19 @@ def config_from_dict(raw: dict[str, Any], base: Config | None = None) -> Config:
             raise ConfigError("integrations must be a table.")
         current = config.integrations
         for key in section:
-            if key not in ("clamav_enabled", "clamav_path", "yara_enabled", "yara_rules_dir"):
+            if key not in (
+                "clamav_enabled",
+                "clamav_path",
+                "clamav_database",
+                "yara_enabled",
+                "yara_rules_dir",
+            ):
                 raise ConfigError(f"Unknown integrations key: {key}")
         updates: dict[str, Any] = {}
         for key in ("clamav_enabled", "yara_enabled"):
             if key in section:
                 updates[key] = _require_type(section[key], bool, f"integrations.{key}")
-        for key in ("clamav_path", "yara_rules_dir"):
+        for key in ("clamav_path", "clamav_database", "yara_rules_dir"):
             if key in section:
                 updates[key] = _require_type(section[key], str, f"integrations.{key}")
         config = replace(config, integrations=replace(current, **updates))

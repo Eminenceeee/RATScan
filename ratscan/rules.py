@@ -40,6 +40,11 @@ from ratscan.models import Confidence, Evidence, Finding, Severity
 
 RULE_ID_RE = re.compile(r"^[A-Z0-9][A-Z0-9_-]{2,63}$")
 SCOPES = ("method", "class", "entry", "file")
+MAX_CONDITION_DEPTH = 16
+MAX_CONDITION_NODES = 512
+MAX_REGEX_LENGTH = 512
+MAX_RULE_TESTS = 200
+MAX_EVIDENCE_KEYS = 64
 REQUIRED_RULE_FIELDS = (
     "id",
     "name",
@@ -154,8 +159,12 @@ def _signal_condition(condition: dict[str, Any], store: SignalStore) -> list[Sig
     return signals[: min(len(signals), 6)]
 
 
-def evaluate_condition(condition: dict[str, Any], store: SignalStore) -> list[Signal] | None:
+def evaluate_condition(
+    condition: dict[str, Any], store: SignalStore, _depth: int = 0
+) -> list[Signal] | None:
     """Return matching evidence signals, or None when the condition is false."""
+    if _depth > MAX_CONDITION_DEPTH:
+        raise RuleExecutionError("Rule condition nesting is too deep.")
     if not isinstance(condition, dict):
         raise RuleExecutionError("Condition must be an object.")
     if "signal" in condition:
@@ -169,22 +178,31 @@ def evaluate_condition(condition: dict[str, Any], store: SignalStore) -> list[Si
             raise RuleExecutionError(f"Unknown scope: {scope}")
         return store.together(keys, scope)
     if "all" in condition:
+        subs = condition["all"]
+        if not isinstance(subs, list):
+            raise RuleExecutionError("'all' must be a list of conditions.")
         collected: list[Signal] = []
-        for sub in condition["all"]:
-            result = evaluate_condition(sub, store)
+        for sub in subs:
+            result = evaluate_condition(sub, store, _depth + 1)
             if result is None:
                 return None
             collected.extend(result)
         return collected
     if "any" in condition:
-        for sub in condition["any"]:
-            result = evaluate_condition(sub, store)
+        subs = condition["any"]
+        if not isinstance(subs, list):
+            raise RuleExecutionError("'any' must be a list of conditions.")
+        for sub in subs:
+            result = evaluate_condition(sub, store, _depth + 1)
             if result is not None:
                 return result
         return None
     if "none" in condition:
-        for sub in condition["none"]:
-            if evaluate_condition(sub, store) is not None:
+        subs = condition["none"]
+        if not isinstance(subs, list):
+            raise RuleExecutionError("'none' must be a list of conditions.")
+        for sub in subs:
+            if evaluate_condition(sub, store, _depth + 1) is not None:
                 return None
         return []
     if "at_least" in condition:
@@ -195,7 +213,7 @@ def evaluate_condition(condition: dict[str, Any], store: SignalStore) -> list[Si
         collected = []
         hits = 0
         for sub in spec["of"]:
-            result = evaluate_condition(sub, store)
+            result = evaluate_condition(sub, store, _depth + 1)
             if result is not None:
                 hits += 1
                 collected.extend(result)
@@ -204,6 +222,15 @@ def evaluate_condition(condition: dict[str, Any], store: SignalStore) -> list[Si
 
 
 def validate_conditions(condition: Any) -> None:
+    _validate_conditions(condition, 0, [0])
+
+
+def _validate_conditions(condition: Any, depth: int, nodes: list[int]) -> None:
+    if depth > MAX_CONDITION_DEPTH:
+        raise RuleValidationError("conditions are nested too deeply.")
+    nodes[0] += 1
+    if nodes[0] > MAX_CONDITION_NODES:
+        raise RuleValidationError("conditions contain too many nodes.")
     if not isinstance(condition, dict) or not condition:
         raise RuleValidationError("conditions must be a non-empty object.")
     if "signal" in condition:
@@ -216,8 +243,13 @@ def validate_conditions(condition: Any) -> None:
         ):
             raise RuleValidationError("condition.min_count must be a positive integer.")
         if "value_matches" in condition:
+            pattern = condition["value_matches"]
+            if not isinstance(pattern, str) or len(pattern) > MAX_REGEX_LENGTH:
+                raise RuleValidationError(
+                    f"condition.value_matches must be a string of at most {MAX_REGEX_LENGTH} characters."
+                )
             try:
-                re.compile(condition["value_matches"])
+                re.compile(pattern)
             except (re.error, TypeError) as exc:
                 raise RuleValidationError(f"invalid value_matches regex: {exc}") from exc
         extra = set(condition) - {"signal", "value_matches", "min_count"}
@@ -229,6 +261,7 @@ def validate_conditions(condition: Any) -> None:
         if (
             not isinstance(keys, list)
             or len(keys) < 2
+            or len(keys) > MAX_EVIDENCE_KEYS
             or not all(isinstance(k, str) and k for k in keys)
         ):
             raise RuleValidationError("together requires at least two signal keys.")
@@ -244,14 +277,14 @@ def validate_conditions(condition: Any) -> None:
             if not isinstance(subs, list) or not subs:
                 raise RuleValidationError(f"'{combiner}' requires a non-empty list.")
             for sub in subs:
-                validate_conditions(sub)
+                _validate_conditions(sub, depth + 1, nodes)
             return
     if "none" in condition:
         subs = condition["none"]
         if not isinstance(subs, list) or not subs:
             raise RuleValidationError("'none' requires a non-empty list.")
         for sub in subs:
-            validate_conditions(sub)
+            _validate_conditions(sub, depth + 1, nodes)
         return
     if "at_least" in condition:
         spec = condition["at_least"]
@@ -266,7 +299,7 @@ def validate_conditions(condition: Any) -> None:
         ):
             raise RuleValidationError("'at_least.count' must be a valid positive integer.")
         for sub in spec["of"]:
-            validate_conditions(sub)
+            _validate_conditions(sub, depth + 1, nodes)
         return
     raise RuleValidationError(f"Unsupported condition form: {sorted(condition)}")
 
@@ -300,11 +333,12 @@ def parse_rule(raw: Any, origin: str = "builtin") -> Rule:
     if (
         not isinstance(evidence_required, list)
         or not evidence_required
+        or len(evidence_required) > MAX_EVIDENCE_KEYS
         or not all(isinstance(item, str) and item for item in evidence_required)
     ):
         raise RuleValidationError("evidence_required must be a non-empty list of signal keys.")
     tests = raw["tests"]
-    if not isinstance(tests, list) or not tests:
+    if not isinstance(tests, list) or not tests or len(tests) > MAX_RULE_TESTS:
         raise RuleValidationError("tests must be a non-empty list.")
     for index, test in enumerate(tests):
         if not isinstance(test, dict) or not isinstance(test.get("name"), str):
@@ -344,7 +378,7 @@ def parse_rule(raw: Any, origin: str = "builtin") -> Rule:
 def _load_rule_file(path: Path, origin: str) -> list[Rule]:
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError, UnicodeDecodeError) as exc:
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError, RecursionError) as exc:
         raise RuleValidationError(f"{path.name}: cannot read rule file: {exc}") from exc
     documents = raw if isinstance(raw, list) else [raw]
     rules = []

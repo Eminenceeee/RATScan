@@ -24,6 +24,10 @@ MAX_IMPORT_DESCRIPTORS = 512
 MAX_IMPORTS = 8_000
 MAX_EXPORTS = 4_000
 MAX_DELAY_DESCRIPTORS = 256
+MAX_IMPORT_THUNK_ATTEMPTS = 16_000
+MAX_EMBEDDED_PE_CANDIDATES = 1_024
+MAX_ENTROPY_SAMPLE_BYTES = 1024 * 1024
+MAX_ENTROPY_TOTAL_BYTES = 8 * 1024 * 1024
 MAX_CSTR = 256
 
 MACHINE_NAMES = {
@@ -317,7 +321,7 @@ class PEParseError(ValueError):
     """Raised for structurally invalid PE files."""
 
 
-def _entropy(data: bytes) -> float:
+def _entropy(data: Any) -> float:
     if not data:
         return 0.0
     counts = [0] * 256
@@ -436,6 +440,9 @@ def parse_pe(data: bytes) -> dict[str, Any]:
 
     sections: list[dict[str, Any]] = []
     section_table = opt + size_of_optional
+    entropy_budget = MAX_ENTROPY_TOTAL_BYTES
+    entropy_budget_hit = False
+    data_view = memoryview(data)
     declared_sections = min(number_of_sections, MAX_SECTIONS)
     if number_of_sections > MAX_SECTIONS:
         warnings.append(
@@ -453,12 +460,22 @@ def parse_pe(data: bytes) -> dict[str, Any]:
         raw_size = _u32(data, off + 16)
         raw_pointer = _u32(data, off + 20)
         sec_characteristics = _u32(data, off + 36)
-        available = b""
+        available_len = 0
         if raw_size and raw_pointer < len(data):
-            available = data[raw_pointer : min(len(data), raw_pointer + raw_size)]
-            if len(available) < raw_size:
+            available_len = min(raw_size, len(data) - raw_pointer)
+            if available_len < raw_size:
                 warnings.append(f"Section {name!r} raw data is truncated.")
-        entitle = _entropy(available) if available else 0.0
+        sample_len = min(available_len, MAX_ENTROPY_SAMPLE_BYTES, entropy_budget)
+        if sample_len > 0:
+            entitle = _entropy(data_view[raw_pointer : raw_pointer + sample_len])
+            entropy_budget -= sample_len
+        else:
+            entitle = 0.0
+        if available_len and sample_len == 0 and not entropy_budget_hit:
+            entropy_budget_hit = True
+            warnings.append(
+                "Section entropy sampling limit reached; remaining sections were not sampled."
+            )
         executable = bool(sec_characteristics & 0x20000000)
         readable = bool(sec_characteristics & 0x40000000)
         writable = bool(sec_characteristics & 0x80000000)
@@ -477,7 +494,7 @@ def parse_pe(data: bytes) -> dict[str, Any]:
                 "entropy": entitle,
                 "executable": executable,
                 "writable": writable,
-                "data_available": len(available),
+                "data_available": available_len,
             }
         )
 
@@ -605,6 +622,7 @@ def _parse_imports(
     thunk_size = 8 if is_pe32_plus else 4
     ordinal_flag = (1 << 63) if is_pe32_plus else (1 << 31)
     total = 0
+    attempts = 0
     for descriptor_index in range(MAX_IMPORT_DESCRIPTORS):
         desc = offset + descriptor_index * 20
         if desc + 20 > len(data):
@@ -625,8 +643,9 @@ def _parse_imports(
         if thunk_offset is None:
             warnings.append(f"Import thunk table for {dll} cannot be mapped.")
             continue
-        for thunk_index in range(MAX_IMPORTS):
-            if total >= MAX_IMPORTS:
+        thunk_index = 0
+        while True:
+            if total >= MAX_IMPORTS or attempts >= MAX_IMPORT_THUNK_ATTEMPTS:
                 warnings.append("Import count limit reached.")
                 return
             entry_offset = thunk_offset + thunk_index * thunk_size
@@ -635,6 +654,8 @@ def _parse_imports(
             value = _u64(data, entry_offset) if is_pe32_plus else _u32(data, entry_offset)
             if value == 0:
                 break
+            attempts += 1
+            thunk_index += 1
             if value & ordinal_flag:
                 function = f"ord_{value & 0xFFFF}"
             else:
@@ -669,6 +690,7 @@ def _parse_delay_imports(
         return
     thunk_size = 8 if is_pe32_plus else 4
     ordinal_flag = (1 << 63) if is_pe32_plus else (1 << 31)
+    attempts = 0
     for index in range(MAX_DELAY_DESCRIPTORS):
         desc = offset + index * 32
         if desc + 32 > len(data):
@@ -686,13 +708,19 @@ def _parse_delay_imports(
         thunk_offset = _rva_to_offset(int_rva, sections, size_of_headers, len(data))
         if thunk_offset is None:
             continue
-        for thunk_index in range(MAX_IMPORTS):
+        thunk_index = 0
+        while True:
+            if attempts >= MAX_IMPORT_THUNK_ATTEMPTS:
+                warnings.append("Delay-import thunk limit reached.")
+                return
             entry_offset = thunk_offset + thunk_index * thunk_size
             if entry_offset + thunk_size > len(data):
                 break
             value = _u64(data, entry_offset) if is_pe32_plus else _u32(data, entry_offset)
             if value == 0:
                 break
+            attempts += 1
+            thunk_index += 1
             if value & ordinal_flag:
                 function = f"ord_{value & 0xFFFF}"
             else:
@@ -756,10 +784,12 @@ def api_categories_for(function_name: str) -> list[str]:
 def _find_embedded_pe(data: bytes, limit: int = 5) -> list[int]:
     offsets: list[int] = []
     start = 2
-    while len(offsets) < limit:
+    candidates = 0
+    while len(offsets) < limit and candidates < MAX_EMBEDDED_PE_CANDIDATES:
         found = data.find(b"MZ", start)
         if found == -1 or found + 64 > len(data):
             break
+        candidates += 1
         try:
             lfanew = _u32(data, found + 0x3C)
         except PEParseError:

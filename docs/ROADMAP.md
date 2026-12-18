@@ -20,7 +20,7 @@ RATScan follows a local-first, explainable, safety-first design. This roadmap se
 - [x] CLI (`scan`, `info`, `history`, `rules`, `config`, `engines`, `version`)
 - [x] JSON and branded HTML reports with secret redaction
 - [x] Python API for future frontends
-- [x] 285 synthetic tests, Ruff checks, benchmarks, documentation set
+- [x] 407 synthetic tests, Ruff checks, benchmarks, documentation set
 - [x] Packaging metadata, wheel build, clean-venv install verification
 - [x] CI matrix, release workflow and dependency-audit workflow configuration
 

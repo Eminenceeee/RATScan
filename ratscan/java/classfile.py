@@ -73,6 +73,8 @@ _WIDE_SIMPLE = {0x15, 0x16, 0x17, 0x18, 0x19, 0x36, 0x37, 0x38, 0x39, 0x3A, 0xA9
 _MAX_ATTRIBUTE_BYTES = 64 * 1024 * 1024
 _MAX_METHOD_INSNS = 200_000
 _MAX_ITEMS_PER_METHOD = 2_000
+_MAX_CLASS_MEMBERS = 10_000
+_MAX_ATTRIBUTES = 4_096
 
 
 @dataclass(frozen=True)
@@ -303,6 +305,8 @@ def _read_constant_pool(reader: _Reader) -> list[object]:
 
 def _read_attributes(reader: _Reader, cp: list[object]) -> list[tuple[str, bytes]]:
     count = reader.u2()
+    if count > _MAX_ATTRIBUTES:
+        raise ClassFormatError(f"{reader.label}: too many attributes ({count})")
     attributes: list[tuple[str, bytes]] = []
     for _ in range(count):
         name = _utf8(cp, reader.u2())
@@ -527,10 +531,16 @@ def parse_class(data: bytes, *, label: str = "class", max_size: int | None = Non
     for _ in range(interface_count):
         interfaces.append(_class_name(cp, reader.u2()))
     fields: list[FieldInfo] = []
-    for _ in range(reader.u2()):
+    field_count = reader.u2()
+    if field_count > _MAX_CLASS_MEMBERS:
+        raise ClassFormatError(f"{label}: too many fields ({field_count})")
+    for _ in range(field_count):
         fields.append(_parse_field(reader, cp))
     methods: list[MethodInfo] = []
-    for _ in range(reader.u2()):
+    method_count = reader.u2()
+    if method_count > _MAX_CLASS_MEMBERS:
+        raise ClassFormatError(f"{label}: too many methods ({method_count})")
+    for _ in range(method_count):
         methods.append(_parse_method(reader, cp, label))
     class_attributes = _read_attributes(reader, cp)
     source_file: str | None = None

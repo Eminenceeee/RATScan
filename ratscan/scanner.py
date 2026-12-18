@@ -6,10 +6,13 @@ This module never executes scanned files and never extracts archive members.
 from __future__ import annotations
 
 import hashlib
+import itertools
 import os
 import zipfile
 from pathlib import Path
 from typing import Any
+
+from ratscan.archive import ArchivePreflightError, preflight_zip
 
 MAX_ARCHIVE_ENTRIES = 5_000
 MAX_MEMBER_UNCOMPRESSED = 100 * 1024 * 1024
@@ -55,35 +58,61 @@ def inspect_zip(path: Path) -> dict[str, Any]:
         "warnings": [],
     }
     try:
-        with zipfile.ZipFile(path) as archive:
-            result["is_zip"] = True
-            infos = archive.infolist()
-            result["entries"] = len(infos)
-            if len(infos) > MAX_ARCHIVE_ENTRIES:
-                result["resource_limit_exceeded"] = True
-                result["warnings"].append(
-                    "Archive contains too many entries; inspection was limited."
-                )
-                infos = infos[:MAX_ARCHIVE_ENTRIES]
-
-            total_size = 0
-            for info in infos:
-                name = info.filename.replace("\\", "/")
-                parts = name.split("/")
-                if name.startswith("/") or any(part == ".." for part in parts):
-                    result["suspicious_paths"].append(name[:240])
-
-                if info.file_size > MAX_MEMBER_UNCOMPRESSED:
+        with path.open("rb") as handle:
+            try:
+                info = preflight_zip(handle, max_entries=MAX_ARCHIVE_ENTRIES)
+            except ArchivePreflightError as exc:
+                if exc.reason in ("entries", "central_directory"):
+                    result["is_zip"] = True
+                    result["entries"] = exc.entries
                     result["resource_limit_exceeded"] = True
-                total_size += info.file_size
+                    result["warnings"].append(
+                        "Archive central directory exceeds inspection limits; it was not opened."
+                    )
+                else:
+                    result["warnings"].append(f"Could not inspect ZIP structure: {exc}")
+                return result
+            if info is not None:
+                result["entries"] = info.entries
+            handle.seek(0)
+            with zipfile.ZipFile(handle) as archive:
+                result["is_zip"] = True
+                infos_all = archive.infolist()
+                result["entries"] = len(infos_all)
+                if len(infos_all) > MAX_ARCHIVE_ENTRIES:
+                    result["resource_limit_exceeded"] = True
+                    result["warnings"].append(
+                        "Archive contains too many entries; inspection was limited."
+                    )
+                infos = list(itertools.islice(infos_all, MAX_ARCHIVE_ENTRIES))
 
-            if total_size > MAX_TOTAL_UNCOMPRESSED:
-                result["resource_limit_exceeded"] = True
-            if result["resource_limit_exceeded"]:
-                result["warnings"].append(
-                    "Archive metadata exceeds configured resource limits; contents were not extracted."
-                )
-    except (zipfile.BadZipFile, OSError, RuntimeError) as exc:
+                total_size = 0
+                for info in infos:
+                    name = info.filename.replace("\\", "/")
+                    parts = name.split("/")
+                    if name.startswith("/") or any(part == ".." for part in parts):
+                        result["suspicious_paths"].append(name[:240])
+
+                    if info.file_size > MAX_MEMBER_UNCOMPRESSED:
+                        result["resource_limit_exceeded"] = True
+                    total_size += info.file_size
+
+                if total_size > MAX_TOTAL_UNCOMPRESSED:
+                    result["resource_limit_exceeded"] = True
+                if result["resource_limit_exceeded"]:
+                    result["warnings"].append(
+                        "Archive metadata exceeds configured resource limits; contents were not extracted."
+                    )
+    except (
+        zipfile.BadZipFile,
+        zipfile.LargeZipFile,
+        OSError,
+        RuntimeError,
+        ValueError,
+        NotImplementedError,
+        EOFError,
+        OverflowError,
+    ) as exc:
         result["warnings"].append(f"Could not inspect ZIP structure: {type(exc).__name__}")
     return result
 

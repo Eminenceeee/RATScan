@@ -3,10 +3,17 @@
 Archive members are read directly from the zip stream. Nothing is ever
 extracted to disk and no member is executed. All member names, declared
 sizes, compression types and bytes are treated as untrusted input.
+
+Before ``zipfile.ZipFile`` is constructed, the end-of-central-directory
+record is read with bounded seeks to check the declared entry count and
+central-directory size. This prevents ``zipfile`` from parsing an enormous
+central directory into memory before ``max_archive_entries`` can be applied.
 """
 
 from __future__ import annotations
 
+import itertools
+import struct
 import zipfile
 import zlib
 from collections.abc import Callable
@@ -15,7 +22,7 @@ from typing import Any
 
 from ratscan.context import AnalysisContext, ScanTimeout, inspect_entry_name, is_symlink_info
 
-ZIP_MAGICS = (b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08")
+ZIP_MAGICS = (b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08", b"PK\x06\x06")
 SUPPORTED_COMPRESSION = {
     zipfile.ZIP_STORED,
     zipfile.ZIP_DEFLATED,
@@ -25,6 +32,30 @@ SUPPORTED_COMPRESSION = {
 MIN_RATIO_CHECK_SIZE = 1024 * 1024  # ratio checks apply to entries larger than 1 MiB
 READ_CHUNK = 1024 * 1024
 MAX_NAME_EVIDENCE = 20
+
+# Central-directory preflight bounds.
+EOCD_SIGNATURE = b"PK\x05\x06"
+ZIP64_LOCATOR_SIGNATURE = b"PK\x06\x07"
+ZIP64_EOCD_SIGNATURE = b"PK\x06\x06"
+EOCD_RECORD_SIZE = 22
+EOCD_MAX_COMMENT = 0xFFFF
+ZIP64_LOCATOR_SIZE = 20
+ZIP64_EOCD_SIZE = 56
+MAX_CENTRAL_DIR_BYTES_PER_ENTRY = 512
+MIN_CENTRAL_DIR_ALLOWANCE = 64 * 1024
+MAX_CENTRAL_DIR_HARD_BYTES = 64 * 1024 * 1024
+
+ARCHIVE_OPEN_ERRORS = (
+    zipfile.BadZipFile,
+    zipfile.LargeZipFile,
+    OSError,
+    RuntimeError,
+    ValueError,
+    NotImplementedError,
+    EOFError,
+    OverflowError,
+    struct.error,
+)
 
 
 @dataclass
@@ -42,6 +73,199 @@ MemberCallback = Callable[[MemberPayload], None]
 NestedCallback = Callable[[MemberPayload], None]
 
 
+@dataclass(frozen=True)
+class ZipDirectoryInfo:
+    """Declared central-directory facts read before opening the archive."""
+
+    entries: int
+    cd_size: int
+    cd_offset: int
+    zip64: bool = False
+
+
+class ArchivePreflightError(ValueError):
+    """Raised when the declared central directory exceeds safe bounds."""
+
+    def __init__(self, reason: str, message: str, *, entries: int = 0) -> None:
+        super().__init__(message)
+        self.reason = reason
+        self.entries = entries
+
+
+def max_central_directory_bytes(max_entries: int) -> int:
+    """Return the bounded central-directory size allowed for an entry limit."""
+    entries = max(0, int(max_entries))
+    allowance = entries * MAX_CENTRAL_DIR_BYTES_PER_ENTRY + MIN_CENTRAL_DIR_ALLOWANCE
+    return min(MAX_CENTRAL_DIR_HARD_BYTES, allowance)
+
+
+def _read_at(stream: Any, offset: int, size: int) -> bytes | None:
+    if offset < 0 or size < 0:
+        return None
+    try:
+        stream.seek(offset)
+        data = stream.read(size)
+    except (OSError, ValueError, OverflowError):
+        return None
+    if not isinstance(data, (bytes, bytearray)) or len(data) != size:
+        return None
+    return bytes(data)
+
+
+def _select_eocd(stream: Any, file_size: int) -> tuple[tuple[int, ...], int] | None:
+    """Select the EOCD record exactly as ``zipfile._EndRecData`` does.
+
+    ``zipfile`` first accepts a comment-less EOCD in the last 22 bytes, and
+    otherwise uses the last EOCD signature in the final ``64 KiB + 22`` bytes
+    regardless of the declared comment length. Preflight must follow the same
+    selection rules or a crafted file could show harmless metadata to preflight
+    while ``zipfile`` parses a different, much larger central directory.
+    """
+    if file_size < EOCD_RECORD_SIZE:
+        return None
+    trailing = _read_at(stream, file_size - EOCD_RECORD_SIZE, EOCD_RECORD_SIZE)
+    if trailing is not None and trailing[0:4] == EOCD_SIGNATURE and trailing[-2:] == b"\x00\x00":
+        return struct.unpack("<IHHHHIIH", trailing), file_size - EOCD_RECORD_SIZE
+    max_comment_start = max(file_size - (1 << 16) - EOCD_RECORD_SIZE, 0)
+    tail = _read_at(stream, max_comment_start, file_size - max_comment_start)
+    if tail is None:
+        return None
+    start = tail.rfind(EOCD_SIGNATURE)
+    if start < 0:
+        return None
+    record = tail[start : start + EOCD_RECORD_SIZE]
+    if len(record) != EOCD_RECORD_SIZE:
+        return None
+    return struct.unpack("<IHHHHIIH", record), max_comment_start + start
+
+
+def preflight_zip(
+    stream: Any,
+    *,
+    max_entries: int,
+    max_central_directory_bytes_override: int | None = None,
+) -> ZipDirectoryInfo | None:
+    """Read EOCD/Zip64 records with bounded seeks and enforce directory bounds.
+
+    Returns ``None`` when no end-of-central-directory record can be found;
+    the caller may then let ``zipfile.ZipFile`` raise its usual error.
+    Raises :class:`ArchivePreflightError` when bounds are exceeded or the
+    directory metadata is corrupt/unsupported. EOCD and Zip64 selection
+    mirrors ``zipfile._EndRecData``/``_EndRecData64`` so preflight always
+    validates the same directory that ``zipfile`` would parse.
+    """
+    try:
+        stream.seek(0, 2)
+        file_size = stream.tell()
+    except (OSError, ValueError, OverflowError):
+        return None
+    selected = _select_eocd(stream, file_size)
+    if selected is None:
+        return None
+    fields, eocd_abs = selected
+    _, disk_number, cd_disk, entries_disk, entries_total, cd_size, cd_offset, _ = fields
+    zip64 = False
+    record_location = eocd_abs
+    locator_offset = eocd_abs - ZIP64_LOCATOR_SIZE
+    if locator_offset >= 0:
+        locator = _read_at(stream, locator_offset, ZIP64_LOCATOR_SIZE)
+        if locator is None:
+            raise ArchivePreflightError(
+                "malformed", "Zip64 end-of-central-directory locator could not be read."
+            )
+        if locator.startswith(ZIP64_LOCATOR_SIGNATURE):
+            zip64 = True
+            _, loc_disk, rel_offset, total_disks = struct.unpack("<IIQI", locator)
+            if loc_disk != 0 or total_disks > 1:
+                raise ArchivePreflightError(
+                    "multidisk", "Multi-disk ZIP archives are not supported."
+                )
+            fallback_offset = locator_offset - ZIP64_EOCD_SIZE
+            if rel_offset > fallback_offset:
+                raise ArchivePreflightError(
+                    "malformed", "Zip64 end-of-central-directory locator offset is invalid."
+                )
+            record = _read_at(stream, rel_offset, ZIP64_EOCD_SIZE)
+            if record is None:
+                raise ArchivePreflightError(
+                    "malformed", "Zip64 end-of-central-directory record could not be read."
+                )
+            extrasz = fallback_offset - rel_offset
+            used_location = rel_offset
+            if not record.startswith(ZIP64_EOCD_SIGNATURE) and rel_offset != fallback_offset:
+                record = _read_at(stream, fallback_offset, ZIP64_EOCD_SIZE)
+                if record is None:
+                    raise ArchivePreflightError(
+                        "malformed", "Zip64 end-of-central-directory record could not be read."
+                    )
+                extrasz = 0
+                used_location = fallback_offset
+            if not record.startswith(ZIP64_EOCD_SIGNATURE):
+                raise ArchivePreflightError(
+                    "malformed", "Zip64 end-of-central-directory record not found."
+                )
+            (
+                _,
+                record_size,
+                _made_by,
+                _needed,
+                z_disk,
+                z_cd_disk,
+                z_entries_disk,
+                z_entries_total,
+                z_cd_size,
+                z_cd_offset,
+            ) = struct.unpack("<4sQHHIIQQQQ", record)
+            if z_disk != 0 or z_cd_disk != 0 or z_entries_disk != z_entries_total:
+                raise ArchivePreflightError(
+                    "multidisk", "Multi-disk ZIP archives are not supported."
+                )
+            if z_cd_offset + z_cd_size != rel_offset or (
+                record_size + 12 != ZIP64_EOCD_SIZE + extrasz
+            ):
+                raise ArchivePreflightError(
+                    "malformed", "Corrupt Zip64 end-of-central-directory record."
+                )
+            entries_total = z_entries_total
+            cd_size = z_cd_size
+            cd_offset = z_cd_offset
+            record_location = used_location
+    if not zip64:
+        if entries_total == 0xFFFF or cd_size == 0xFFFFFFFF or cd_offset == 0xFFFFFFFF:
+            raise ArchivePreflightError(
+                "malformed", "Zip64 end-of-central-directory locator is missing or invalid."
+            )
+        if disk_number != 0 or cd_disk != 0 or entries_disk != entries_total:
+            raise ArchivePreflightError("multidisk", "Multi-disk ZIP archives are not supported.")
+
+    max_cd = (
+        max_central_directory_bytes_override
+        if max_central_directory_bytes_override is not None
+        else max_central_directory_bytes(max_entries)
+    )
+    if entries_total > max_entries:
+        raise ArchivePreflightError(
+            "entries",
+            f"Central directory declares {entries_total} entries; limit is {max_entries}.",
+            entries=entries_total,
+        )
+    if cd_size > max_cd:
+        raise ArchivePreflightError(
+            "central_directory",
+            f"Central directory declares {cd_size} bytes; limit is {max_cd} bytes.",
+            entries=entries_total,
+        )
+    if cd_size > record_location or cd_offset > record_location:
+        raise ArchivePreflightError(
+            "malformed",
+            "Central directory offsets exceed the archive bounds.",
+            entries=entries_total,
+        )
+    return ZipDirectoryInfo(
+        entries=entries_total, cd_size=cd_size, cd_offset=cd_offset, zip64=zip64
+    )
+
+
 def new_archive_stats(label: str, depth: int) -> dict[str, Any]:
     return {
         "label": label,
@@ -56,6 +280,107 @@ def new_archive_stats(label: str, depth: int) -> dict[str, Any]:
         "symlink_entries": 0,
         "suspicious_paths": [],
     }
+
+
+def _record_stats(ctx: AnalysisContext, stats: dict[str, Any]) -> None:
+    ctx.metadata.setdefault("archives", []).append(stats)
+    if stats["truncated"]:
+        ctx.metadata["archives_truncated"] = True
+
+
+def _mark_archive_root(ctx: AnalysisContext, depth: int) -> None:
+    ctx.add_analyzer("archive")
+    if depth == 0:
+        ctx.add_capability("Bounded ZIP/JAR archive inspection (no extraction to disk)")
+        ctx.mark_analyzed()
+
+
+def _handle_preflight_error(
+    ctx: AnalysisContext, label: str, stats: dict[str, Any], exc: ArchivePreflightError
+) -> None:
+    stats["entries"] = exc.entries
+    limits = ctx.limits
+    if exc.reason == "entries":
+        ctx.add_signal(
+            "archive.too_many_entries",
+            str(exc.entries),
+            entry=label,
+            source="archive",
+            detail=f"Archive declares {exc.entries} entries; limit is {limits.max_archive_entries}",
+        )
+        ctx.add_limitation(
+            f"Archive declares {exc.entries} entries; limit is {limits.max_archive_entries}. "
+            "The archive was not opened or inspected."
+        )
+        ctx.mark_incomplete()
+        stats["truncated"] = True
+    elif exc.reason == "central_directory":
+        ctx.add_signal(
+            "archive.resource_limit",
+            "central_directory_size",
+            entry=label,
+            source="archive",
+            detail=str(exc)[:240],
+        )
+        ctx.add_limitation(
+            f"{exc} The central directory was not read and the archive was not inspected."
+        )
+        ctx.mark_incomplete()
+        stats["truncated"] = True
+    else:
+        ctx.add_signal(
+            "archive.malformed",
+            label,
+            entry=label,
+            source="archive",
+            detail=str(exc)[:240],
+        )
+        ctx.add_limitation(f"Archive directory is malformed: {exc}")
+        ctx.mark_incomplete()
+
+
+def open_bounded_zip(
+    stream: Any, label: str, ctx: AnalysisContext, depth: int
+) -> tuple[zipfile.ZipFile | None, dict[str, Any]]:
+    """Preflight and open one ZIP source, recording failures in the context."""
+    stats = new_archive_stats(label, depth)
+    _mark_archive_root(ctx, depth)
+    try:
+        info = preflight_zip(stream, max_entries=ctx.limits.max_archive_entries)
+    except ArchivePreflightError as exc:
+        _handle_preflight_error(ctx, label, stats, exc)
+        _record_stats(ctx, stats)
+        return None, stats
+    except ARCHIVE_OPEN_ERRORS as exc:
+        ctx.add_signal(
+            "archive.malformed",
+            label,
+            entry=label,
+            source="archive",
+            detail=f"Cannot read archive directory: {type(exc).__name__}",
+        )
+        ctx.add_limitation(f"Archive directory could not be read ({type(exc).__name__}).")
+        ctx.mark_incomplete()
+        _record_stats(ctx, stats)
+        return None, stats
+    if info is not None:
+        stats["entries"] = info.entries
+    try:
+        stream.seek(0)
+        archive = zipfile.ZipFile(stream)
+    except ARCHIVE_OPEN_ERRORS as exc:
+        ctx.add_signal(
+            "archive.malformed",
+            label,
+            entry=label,
+            source="archive",
+            detail=f"Cannot open archive: {type(exc).__name__}",
+        )
+        ctx.add_limitation(f"Archive could not be opened ({type(exc).__name__}).")
+        ctx.mark_incomplete()
+        _record_stats(ctx, stats)
+        return None, stats
+    return archive, stats
 
 
 class ArchiveInspector:
@@ -76,10 +401,7 @@ class ArchiveInspector:
         ctx = self.ctx
         limits = self.limits
         stats = new_archive_stats(label, depth)
-        ctx.add_analyzer("archive")
-        if depth == 0:
-            ctx.add_capability("Bounded ZIP/JAR archive inspection (no extraction to disk)")
-            ctx.mark_analyzed()
+        _mark_archive_root(ctx, depth)
         if depth > limits.max_nesting_depth:
             ctx.add_signal(
                 "archive.nesting_limit",
@@ -96,8 +418,8 @@ class ArchiveInspector:
             return stats
         ctx.archive_max_depth_seen = max(ctx.archive_max_depth_seen, depth)
         try:
-            infos = archive.infolist()
-        except (zipfile.BadZipFile, OSError, RuntimeError, ValueError) as exc:
+            all_infos = archive.infolist()
+        except ARCHIVE_OPEN_ERRORS as exc:
             ctx.add_signal(
                 "archive.malformed",
                 label,
@@ -108,22 +430,24 @@ class ArchiveInspector:
             ctx.add_limitation(f"Archive directory could not be read ({type(exc).__name__}).")
             ctx.mark_incomplete()
             return stats
-        stats["entries"] = len(infos)
+        total_entries = len(all_infos)
         max_entries = limits.max_archive_entries
-        if len(infos) > max_entries:
+        # Iterate lazily instead of slicing a potentially huge list copy.
+        infos = list(itertools.islice(all_infos, max_entries))
+        stats["entries"] = total_entries
+        if total_entries > max_entries:
             ctx.add_signal(
                 "archive.too_many_entries",
-                str(len(infos)),
+                str(total_entries),
                 entry=label,
                 source="archive",
-                detail=f"Archive declares {len(infos)} entries; limit is {max_entries}",
+                detail=f"Archive declares {total_entries} entries; limit is {max_entries}",
             )
             ctx.add_limitation(
-                f"Archive contains {len(infos)} entries; only the first {max_entries} were inspected."
+                f"Archive contains {total_entries} entries; only the first {max_entries} were inspected."
             )
             ctx.mark_incomplete()
             stats["truncated"] = True
-            infos = infos[:max_entries]
 
         archive_inventory = ctx.java.archive_entries.setdefault(label, set())
         for info in infos:
@@ -284,12 +608,14 @@ class ArchiveInspector:
                     data = b"".join(chunks)
             except (
                 zipfile.BadZipFile,
+                zipfile.LargeZipFile,
                 zlib.error,
                 RuntimeError,
                 NotImplementedError,
                 ValueError,
                 OSError,
                 EOFError,
+                OverflowError,
             ) as exc:
                 ctx.add_signal(
                     "archive.malformed_entry",
@@ -380,9 +706,7 @@ class ArchiveInspector:
         return stats
 
     def record(self, stats: dict[str, Any]) -> None:
-        self.ctx.metadata.setdefault("archives", []).append(stats)
-        if stats["truncated"]:
-            self.ctx.metadata["archives_truncated"] = True
+        _record_stats(self.ctx, stats)
 
 
 def analyze_archive(

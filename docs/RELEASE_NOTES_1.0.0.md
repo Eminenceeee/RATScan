@@ -37,7 +37,7 @@ Or from a checkout: `python -m pip install .` (or `-e ".[dev]"` for development)
 
 ## Verification performed for this release
 
-- `pytest`: 285 passed (synthetic fixtures only; no real malware).
+- `pytest`: 407 passed (synthetic fixtures only; no real malware).
 - `ruff check .` and `ruff format --check .`: clean.
 - Wheel and sdist built with `python -m build`; wheel installed into a fresh virtual environment; CLI commands and scans run outside the source tree (see test log summary in the release report).
 - Benchmark run on five synthetic fixtures; results in [PERFORMANCE.md](PERFORMANCE.md).

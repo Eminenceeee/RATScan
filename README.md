@@ -16,12 +16,12 @@ RATScan never executes, imports or loads scanned files. It never uploads files a
 - **Correlation rules**: 70 built-in rules correlate static evidence by class, method, entry or file. A single suspicious string does not make a file malicious.
 - **Windows PE analysis**: parses DOS/PE headers, architecture, sections, permissions, entropy, imports, exports, delay imports, resources, overlay and embedded PE files. Import-based indicators are shown as capabilities, not as proof of behaviour.
 - **Script analysis**: Python (AST, never imported), PowerShell (including Base64 `-enc` payload decoding), JavaScript, Batch, Shell and VBScript.
-- **Safe archive handling**: streams ZIP/JAR members in memory with limits on entries, member size, total size, compression ratio, nesting depth, encrypted and symbolic-link members, path traversal, absolute paths and Windows drive paths.
+- **Safe archive handling**: validates the ZIP central directory with a bounded preflight before opening the archive, then streams ZIP/JAR members in memory with limits on entries, member size, total size, compression ratio, nesting depth, encrypted and symbolic-link members, path traversal, absolute paths and Windows drive paths.
 - **Explainable verdicts**: `CLEAN`, `SUSPICIOUS`, `MALICIOUS`, `INCONCLUSIVE`, `ERROR`, with a 0–100 risk score, evidence, severity breakdown, confidence, capabilities, limitations and recommended actions. See [docs/SCORING.md](docs/SCORING.md).
 - **CLI and reports**: human-readable output, JSON reports, standalone HTML reports with RATScan branding, quiet and verbose modes, automation-friendly exit codes.
-- **Local scan history**: SQLite history with search, show, export, rescan and safe cache reuse. Cached results are reused only when the file hash, scanner version, rules version, analysis configuration, rule definitions, loaded threat intelligence and optional-engine inputs are unchanged and the previous result was not an error.
+- **Local scan history**: SQLite history with search, show, export, rescan and safe cache reuse. Cached results are reused only when the file hash, scanner version, rules version, analysis configuration, rule definitions, loaded threat intelligence and optional-engine inputs (YARA version/rule contents, ClamAV executable and signature database files) are unchanged and the previous result was not an error; cache reuse is disabled when an enabled engine's inputs cannot be fingerprinted.
 - **Configuration**: TOML configuration with validated limits, hard safety ceilings, analyzer toggles, rule allow/deny lists, exclusions and optional engine settings.
-- **Verified rule updates**: install a local or HTTPS signature pack only when you run `ratscan rules update`. Files are SHA-256 verified, parsed, self-tested and staged before they replace the current pack. URL updates also require the manifest SHA-256. No automatic downloads.
+- **Verified rule updates**: install a local or HTTPS signature pack only when you run `ratscan rules update`. Files are SHA-256 verified, parsed, self-tested and staged before they replace the current pack. URL updates also require the manifest SHA-256; redirects are allowed only over HTTPS to public addresses with DNS pinning against rebinding. No automatic downloads.
 - **Optional engines**: YARA (`pip install "ratscan[yara]"`) and a local `clamscan` executable. RATScan works fully without them, reports exactly which engines were available, enabled and used, and never reports a detection from an engine that did not run.
 - **Python API**: a stable, UI-independent API for a future desktop frontend. See [docs/DESKTOP_INTEGRATION.md](docs/DESKTOP_INTEGRATION.md).
 - **Zero runtime dependencies**: Python standard library only. No external tools are required.
@@ -179,7 +179,7 @@ ratscan/
   api.py             UI-independent Python API
   cli.py             command-line interface
   builtin/           built-in rule pack and empty intel store
-tests/               285 synthetic tests (no real malware)
+tests/               407 synthetic tests (no real malware)
 docs/                architecture, usage, detection engine, scoring, limitations, ...
 benchmarks/          micro-benchmark script
 ```
@@ -221,7 +221,7 @@ ruff format --check .
 python benchmarks/benchmark.py
 ```
 
-Current test suite: 285 tests, all using synthetic fixtures. See [CONTRIBUTING.md](CONTRIBUTING.md).
+Current test suite: 407 tests, all using synthetic fixtures. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Documentation
 

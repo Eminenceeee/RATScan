@@ -164,3 +164,23 @@ def test_cp_count_absurd_is_rejected():
     data = b"\xca\xfe\xba\xbe" + struct.pack(">HHH", 0, 52, 60000) + b"\x01" * 10
     with pytest.raises(ClassFormatError):
         parse_class(data)
+
+
+def _minimal_class_prefix() -> bytes:
+    constant_pool = b"\x00\x03" + b"\x01\x00\x01X" + b"\x07\x00\x01"
+    return (
+        b"\xca\xfe\xba\xbe"
+        + struct.pack(">HH", 0, 52)
+        + constant_pool
+        + struct.pack(">HHHH", 0x0021, 2, 0, 0)
+    )
+
+
+def test_absurd_field_and_method_counts_are_rejected():
+    prefix = _minimal_class_prefix()
+    with pytest.raises(ClassFormatError, match="too many fields"):
+        parse_class(prefix + struct.pack(">H", 10001))
+    with pytest.raises(ClassFormatError, match="too many methods"):
+        parse_class(prefix + struct.pack(">HH", 0, 10001))
+    with pytest.raises(ClassFormatError, match="too many attributes"):
+        parse_class(prefix + struct.pack(">HHH", 0, 0, 4097))

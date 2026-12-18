@@ -164,7 +164,7 @@ def _parse_size(text: str) -> int:
             break
     try:
         value = int(float(raw) * multiplier)
-    except ValueError as exc:
+    except (ValueError, OverflowError) as exc:
         raise ValueError(f"Invalid size value: {text!r}") from exc
     if value < 1:
         raise ValueError(f"Size must be positive: {text!r}")
