@@ -1,3 +1,7 @@
-"""RATScan: local-first static file inspection."""
+"""RATScan: local-first static malware inspection for Minecraft mods and other files.
 
-__version__ = "0.1.0"
+The package never executes scanned files. All analysis is static and local.
+"""
+
+__version__ = "1.0.0"
+__all__ = ["__version__"]

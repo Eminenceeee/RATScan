@@ -1,0 +1,754 @@
+[
+  {
+    "id": "RATSCAN-JAVA-001",
+    "name": "Discord webhook exfiltration in Java class",
+    "category": "exfiltration",
+    "description": "A class both opens a Discord webhook and uses network calls, while the archive also contains sensitive data access or file reads. This pattern is typical of data exfiltration.",
+    "severity": "HIGH",
+    "confidence": "MEDIUM",
+    "conditions": {
+      "all": [
+        {"together": ["url.discord_webhook", "java.network"], "scope": "class"},
+        {
+          "any": [
+            {"signal": "string.mc_session"},
+            {"signal": "string.discord_token"},
+            {"signal": "string.discord_token_format"},
+            {"signal": "string.browser_credentials"},
+            {"signal": "string.crypto_wallet"},
+            {"signal": "string.lsass"},
+            {"signal": "java.file_read"},
+            {"signal": "java.file_enum"},
+            {"signal": "java.clipboard"},
+            {"signal": "java.exec_process"}
+          ]
+        }
+      ]
+    },
+    "evidence_required": [
+      "url.discord_webhook",
+      "java.network",
+      "string.mc_session",
+      "string.discord_token",
+      "string.browser_credentials",
+      "java.file_read",
+      "java.clipboard"
+    ],
+    "remediation": "Do not run this mod or plugin. Quarantine it and rotate any Minecraft, Microsoft or Discord credentials used on this computer.",
+    "tags": ["java", "webhook", "exfiltration"],
+    "tests": [
+      {
+        "name": "webhook and network in one class with session reference",
+        "expect": true,
+        "signals": [
+          {"key": "url.discord_webhook", "class": "a.A", "entry": "m.jar"},
+          {"key": "java.network", "class": "a.A", "entry": "m.jar"},
+          {"key": "string.mc_session", "class": "a.A", "entry": "m.jar"}
+        ]
+      },
+      {
+        "name": "webhook and session reference but no sensitive capability",
+        "expect": false,
+        "signals": [
+          {"key": "url.discord_webhook", "class": "a.A", "entry": "m.jar"},
+          {"key": "java.network", "class": "a.A", "entry": "m.jar"}
+        ]
+      },
+      {
+        "name": "webhook and network in different classes",
+        "expect": false,
+        "signals": [
+          {"key": "url.discord_webhook", "class": "a.A", "entry": "m.jar"},
+          {"key": "java.network", "class": "a.B", "entry": "m.jar"},
+          {"key": "java.file_read", "class": "a.C", "entry": "m.jar"}
+        ]
+      }
+    ]
+  },
+  {
+    "id": "RATSCAN-JAVA-002",
+    "name": "Minecraft session token access with exfiltration endpoint",
+    "category": "credential-theft",
+    "description": "The archive references Minecraft session or account tokens and contains a suspicious data-receiving endpoint (Discord webhook, Telegram bot, paste service or Tor address) plus network, file or command capability.",
+    "severity": "CRITICAL",
+    "confidence": "HIGH",
+    "conditions": {
+      "all": [
+        {"signal": "string.mc_session"},
+        {
+          "any": [
+            {"signal": "url.discord_webhook"},
+            {"signal": "url.telegram_bot"},
+            {"signal": "url.paste_service"},
+            {"signal": "url.onion"}
+          ]
+        },
+        {
+          "any": [
+            {"signal": "java.network"},
+            {"signal": "java.file_read"},
+            {"signal": "java.file_enum"},
+            {"signal": "java.exec_process"}
+          ]
+        }
+      ]
+    },
+    "evidence_required": [
+      "string.mc_session",
+      "url.discord_webhook",
+      "url.telegram_bot",
+      "url.paste_service",
+      "url.onion",
+      "java.network",
+      "java.file_read"
+    ],
+    "remediation": "Do not run this file. Quarantine it and invalidate your Minecraft and Microsoft session tokens by signing out of the launcher and changing your Microsoft password.",
+    "tags": ["java", "minecraft", "credential-theft"],
+    "tests": [
+      {
+        "name": "session reference with webhook and network",
+        "expect": true,
+        "signals": ["string.mc_session", "url.discord_webhook", "java.network"]
+      },
+      {
+        "name": "session reference without exfiltration endpoint",
+        "expect": false,
+        "signals": ["string.mc_session", "java.network", "java.file_enum"]
+      }
+    ]
+  },
+  {
+    "id": "RATSCAN-JAVA-003",
+    "name": "Session token access with sensitive capabilities",
+    "category": "credential-theft",
+    "description": "The archive references Minecraft session or account tokens together with network or file access and additional sensitive capabilities such as command execution, clipboard access, reflection, base64 decoding or heavy obfuscation.",
+    "severity": "HIGH",
+    "confidence": "MEDIUM",
+    "conditions": {
+      "all": [
+        {"signal": "string.mc_session"},
+        {
+          "any": [
+            {"signal": "java.network"},
+            {"signal": "java.file_read"},
+            {"signal": "java.file_enum"}
+          ]
+        },
+        {
+          "any": [
+            {"signal": "java.exec_process"},
+            {"signal": "java.clipboard"},
+            {"signal": "java.reflection"},
+            {"signal": "java.dynamic_define_class"},
+            {"signal": "java.base64_decode"},
+            {"signal": "java.file_enum"},
+            {"signal": "java.crypto"},
+            {"signal": "java.obfuscation.heavy"},
+            {"signal": "url.raw_ip"},
+            {"signal": "url.paste_service"},
+            {"signal": "url.discord_webhook"},
+            {"signal": "url.telegram_bot"}
+          ]
+        }
+      ]
+    },
+    "evidence_required": [
+      "string.mc_session",
+      "java.network",
+      "java.file_read",
+      "java.file_enum",
+      "java.clipboard",
+      "java.exec_process"
+    ],
+    "remediation": "Treat this file as untrusted. Review the listed classes and methods, and do not run it until a trusted analyst confirms it is safe.",
+    "tags": ["java", "minecraft", "credential-theft"],
+    "tests": [
+      {
+        "name": "session reference with file enumeration",
+        "expect": true,
+        "signals": ["string.mc_session", "java.file_enum"]
+      },
+      {
+        "name": "session reference with plain network access only",
+        "expect": false,
+        "signals": ["string.mc_session", "java.network"]
+      }
+    ]
+  },
+  {
+    "id": "RATSCAN-JAVA-004",
+    "name": "Discord token theft indicators",
+    "category": "credential-theft",
+    "description": "The archive references Discord token storage paths or a string in Discord token format, together with file, enumeration or network capabilities.",
+    "severity": "HIGH",
+    "confidence": "HIGH",
+    "conditions": {
+      "all": [
+        {
+          "any": [
+            {"signal": "string.discord_token"},
+            {"signal": "string.discord_token_format"}
+          ]
+        },
+        {
+          "any": [
+            {"signal": "java.file_read"},
+            {"signal": "java.file_enum"},
+            {"signal": "java.network"}
+          ]
+        }
+      ]
+    },
+    "evidence_required": [
+      "string.discord_token",
+      "string.discord_token_format",
+      "java.file_read",
+      "java.file_enum",
+      "java.network"
+    ],
+    "remediation": "Do not run this file. If it was run, change your Discord password and log out of all sessions to invalidate stolen tokens.",
+    "tags": ["java", "discord", "credential-theft"],
+    "tests": [
+      {
+        "name": "discord token path with file read",
+        "expect": true,
+        "signals": ["string.discord_token", "java.file_read"]
+      },
+      {
+        "name": "token format string only",
+        "expect": false,
+        "signals": ["string.discord_token_format"]
+      }
+    ]
+  },
+  {
+    "id": "RATSCAN-JAVA-005",
+    "name": "Browser credential theft indicators",
+    "category": "credential-theft",
+    "description": "The archive references browser credential or cookie stores and has file, network or command capability.",
+    "severity": "HIGH",
+    "confidence": "HIGH",
+    "conditions": {
+      "all": [
+        {"signal": "string.browser_credentials"},
+        {
+          "any": [
+            {"signal": "java.file_read"},
+            {"signal": "java.file_enum"},
+            {"signal": "java.network"},
+            {"signal": "java.exec_process"}
+          ]
+        }
+      ]
+    },
+    "evidence_required": [
+      "string.browser_credentials",
+      "java.file_read",
+      "java.file_enum",
+      "java.network"
+    ],
+    "remediation": "Do not run this file. If it was run, change passwords for accounts saved in your browsers and enable two-factor authentication.",
+    "tags": ["java", "credential-theft", "browser"],
+    "tests": [
+      {
+        "name": "browser profile path with file enumeration",
+        "expect": true,
+        "signals": ["string.browser_credentials", "java.file_enum"]
+      },
+      {
+        "name": "browser string without capability",
+        "expect": false,
+        "signals": ["string.browser_credentials"]
+      }
+    ]
+  },
+  {
+    "id": "RATSCAN-JAVA-006",
+    "name": "Cryptocurrency wallet theft indicators",
+    "category": "credential-theft",
+    "description": "The archive references cryptocurrency wallet files or browser wallet extensions and has file, enumeration or network capability.",
+    "severity": "HIGH",
+    "confidence": "HIGH",
+    "conditions": {
+      "all": [
+        {"signal": "string.crypto_wallet"},
+        {
+          "any": [
+            {"signal": "java.file_read"},
+            {"signal": "java.file_enum"},
+            {"signal": "java.network"}
+          ]
+        }
+      ]
+    },
+    "evidence_required": ["string.crypto_wallet", "java.file_read", "java.file_enum", "java.network"],
+    "remediation": "Do not run this file. If it was run, move funds to a new wallet from a clean computer and revoke wallet approvals.",
+    "tags": ["java", "credential-theft", "crypto"],
+    "tests": [
+      {
+        "name": "wallet file with file read",
+        "expect": true,
+        "signals": ["string.crypto_wallet", "java.file_read"]
+      },
+      {
+        "name": "wallet string only",
+        "expect": false,
+        "signals": ["string.crypto_wallet"]
+      }
+    ]
+  },
+  {
+    "id": "RATSCAN-JAVA-007",
+    "name": "Clipboard access with exfiltration capability",
+    "category": "exfiltration",
+    "description": "Java code reads the system clipboard and can send or store data through network, file or process operations. This pattern is used by clipboard stealers and crypto-clippers.",
+    "severity": "HIGH",
+    "confidence": "HIGH",
+    "conditions": {
+      "all": [
+        {"signal": "java.clipboard"},
+        {
+          "any": [
+            {"signal": "java.network"},
+            {"signal": "java.file_write"},
+            {"signal": "java.exec_process"}
+          ]
+        }
+      ]
+    },
+    "evidence_required": ["java.clipboard", "java.network", "java.file_write", "java.exec_process"],
+    "remediation": "Do not run this file. If it was run, check recently copied cryptocurrency addresses and passwords.",
+    "tags": ["java", "clipboard", "exfiltration"],
+    "tests": [
+      {
+        "name": "clipboard with network",
+        "expect": true,
+        "signals": ["java.clipboard", "java.network"]
+      },
+      {
+        "name": "clipboard only",
+        "expect": false,
+        "signals": ["java.clipboard"]
+      }
+    ]
+  },
+  {
+    "id": "RATSCAN-JAVA-008",
+    "name": "Operating-system command execution capability",
+    "category": "execution",
+    "description": "Java bytecode calls Runtime.exec, ProcessBuilder.start or equivalent process creation. This is a capability indicator, not proof of malicious behaviour.",
+    "severity": "LOW",
+    "confidence": "MEDIUM",
+    "conditions": {"signal": "java.exec_process"},
+    "evidence_required": ["java.exec_process"],
+    "remediation": "Review the code that runs external commands. Legitimate mods and plugins rarely need to start operating-system processes.",
+    "tags": ["java", "execution"],
+    "tests": [
+      {"name": "process execution call", "expect": true, "signals": ["java.exec_process"]},
+      {"name": "network call only", "expect": false, "signals": ["java.network"]}
+    ]
+  },
+  {
+    "id": "RATSCAN-JAVA-009",
+    "name": "Command execution combined with network or dynamic code loading",
+    "category": "execution",
+    "description": "Java code runs operating-system commands and also has network, dynamic class definition, base64 decoding, decompression, file write, clipboard or reflection capability. This combination is common in loaders and RATs.",
+    "severity": "HIGH",
+    "confidence": "HIGH",
+    "conditions": {
+      "all": [
+        {"signal": "java.exec_process"},
+        {
+          "any": [
+            {"signal": "java.network"},
+            {"signal": "java.dynamic_define_class"},
+            {"signal": "java.base64_decode"},
+            {"signal": "java.decompress"},
+            {"signal": "java.file_write"},
+            {"signal": "java.clipboard"},
+            {"signal": "java.reflection"}
+          ]
+        }
+      ]
+    },
+    "evidence_required": [
+      "java.exec_process",
+      "java.network",
+      "java.dynamic_define_class",
+      "java.base64_decode",
+      "java.file_write"
+    ],
+    "remediation": "Treat this file as suspicious. Review the classes that combine process execution with network or dynamic loading, or scan the file with a second engine.",
+    "tags": ["java", "execution"],
+    "tests": [
+      {
+        "name": "exec with base64 decoding",
+        "expect": true,
+        "signals": ["java.exec_process", "java.base64_decode"]
+      },
+      {
+        "name": "exec alone",
+        "expect": false,
+        "signals": ["java.exec_process"]
+      }
+    ]
+  },
+  {
+    "id": "RATSCAN-JAVA-010",
+    "name": "Download-and-execute dropper pattern",
+    "category": "execution",
+    "description": "Java code combines process execution or script evaluation with network access and a payload delivery capability such as dynamic class definition, base64 decoding, decompression or file writing.",
+    "severity": "CRITICAL",
+    "confidence": "HIGH",
+    "conditions": {
+      "all": [
+        {
+          "any": [
+            {"signal": "java.exec_process"},
+            {"signal": "java.script_eval"}
+          ]
+        },
+        {
+          "any": [
+            {"signal": "java.network"},
+            {"signal": "java.url_classloader"}
+          ]
+        },
+        {
+          "any": [
+            {"signal": "java.dynamic_define_class"},
+            {"signal": "java.base64_decode"},
+            {"signal": "java.decompress"},
+            {"signal": "string.encoded_archive"},
+            {"signal": "string.encoded_pe"},
+            {"signal": "string.encoded_class"},
+            {"signal": "string.encoded_serialized"},
+            {"signal": "java.file_write"}
+          ]
+        }
+      ]
+    },
+    "evidence_required": [
+      "java.exec_process",
+      "java.network",
+      "java.dynamic_define_class",
+      "java.base64_decode",
+      "java.file_write",
+      "string.encoded_class"
+    ],
+    "remediation": "Do not run this file. It can download and start additional code or commands. Quarantine it and report it to the mod or plugin host.",
+    "tags": ["java", "dropper", "execution"],
+    "tests": [
+      {
+        "name": "network plus exec plus encoded class",
+        "expect": true,
+        "signals": ["java.network", "java.exec_process", "string.encoded_class"]
+      },
+      {
+        "name": "network plus exec only",
+        "expect": false,
+        "signals": ["java.network", "java.exec_process"]
+      },
+      {
+        "name": "exec plus dynamic define only",
+        "expect": false,
+        "signals": ["java.exec_process", "java.dynamic_define_class"]
+      }
+    ]
+  },
+  {
+    "id": "RATSCAN-JAVA-011",
+    "name": "Persistence through autostart or registry operations",
+    "category": "persistence",
+    "description": "The archive contains autostart, registry Run-key or scheduled-task strings and Java code that writes files, preferences or starts processes.",
+    "severity": "HIGH",
+    "confidence": "MEDIUM",
+    "conditions": {
+      "all": [
+        {"signal": "string.persistence"},
+        {
+          "any": [
+            {"signal": "java.file_write"},
+            {"signal": "java.exec_process"},
+            {"signal": "java.prefs_write"}
+          ]
+        }
+      ]
+    },
+    "evidence_required": ["string.persistence", "java.file_write", "java.exec_process", "java.prefs_write"],
+    "remediation": "Review the persistence references. If they are not explained by the software, do not run it and check your autostart entries.",
+    "tags": ["java", "persistence"],
+    "tests": [
+      {
+        "name": "run key string with file write",
+        "expect": true,
+        "signals": ["string.persistence", "java.file_write"]
+      },
+      {
+        "name": "persistence string only",
+        "expect": false,
+        "signals": ["string.persistence"]
+      }
+    ]
+  },
+  {
+    "id": "RATSCAN-JAVA-012",
+    "name": "Reflection and dynamic class loading",
+    "category": "capability",
+    "description": "Java code uses reflection together with class loading. Frameworks and obfuscated or Mixin-based mods use this legitimately, so this is a weak capability indicator.",
+    "severity": "LOW",
+    "confidence": "MEDIUM",
+    "conditions": {
+      "all": [{"signal": "java.reflection"}, {"signal": "java.class_loading"}]
+    },
+    "evidence_required": ["java.reflection", "java.class_loading"],
+    "remediation": "Review why the code loads classes reflectively. No action is required if it is part of a known library or mod loader.",
+    "tags": ["java", "capability"],
+    "tests": [
+      {
+        "name": "reflection with class loading",
+        "expect": true,
+        "signals": ["java.reflection", "java.class_loading"]
+      },
+      {
+        "name": "reflection only",
+        "expect": false,
+        "signals": ["java.reflection"]
+      }
+    ]
+  },
+  {
+    "id": "RATSCAN-JAVA-013",
+    "name": "Heavy code obfuscation",
+    "category": "obfuscation",
+    "description": "The JAR shows strong signs of obfuscation (very short names, encoded strings, string decoding, dynamic definitions). Obfuscation is not proof of malware; some legitimate software is obfuscated.",
+    "severity": "LOW",
+    "confidence": "MEDIUM",
+    "conditions": {"signal": "java.obfuscation.heavy"},
+    "evidence_required": ["java.obfuscation.heavy"],
+    "remediation": "Obfuscated code is hard to audit. Prefer an unobfuscated build from the official source if one exists.",
+    "tags": ["java", "obfuscation"],
+    "tests": [
+      {"name": "heavy obfuscation", "expect": true, "signals": ["java.obfuscation.heavy"]},
+      {"name": "no obfuscation", "expect": false, "signals": ["java.reflection"]}
+    ]
+  },
+  {
+    "id": "RATSCAN-JAVA-014",
+    "name": "Sensitive static initializer activity",
+    "category": "execution",
+    "description": "A static initializer (<clinit>) performs network access, process execution, native library loading or dynamic class definition. This runs as soon as the class is loaded.",
+    "severity": "MEDIUM",
+    "confidence": "MEDIUM",
+    "conditions": {
+      "signal": "java.suspicious_clinit",
+      "value_matches": "exec_process|dynamic_define_class|native_load|network"
+    },
+    "evidence_required": ["java.suspicious_clinit"],
+    "remediation": "Review the static initializer. Legitimate mods normally initialize during their entrypoint, not while the class loads.",
+    "tags": ["java", "execution"],
+    "tests": [
+      {
+        "name": "clinit network",
+        "expect": true,
+        "signals": [{"key": "java.suspicious_clinit", "value": "java.network"}]
+      },
+      {
+        "name": "clinit reflection only",
+        "expect": false,
+        "signals": [{"key": "java.suspicious_clinit", "value": "java.reflection"}]
+      }
+    ]
+  },
+  {
+    "id": "RATSCAN-JAVA-015",
+    "name": "Dynamic class definition from decoded data",
+    "category": "execution",
+    "description": "Java code defines classes at runtime and also decodes data (base64, decompression, crypto) or embeds an encoded payload.",
+    "severity": "MEDIUM",
+    "confidence": "HIGH",
+    "conditions": {
+      "all": [
+        {"signal": "java.dynamic_define_class"},
+        {
+          "any": [
+            {"signal": "java.base64_decode"},
+            {"signal": "java.decompress"},
+            {"signal": "java.crypto"},
+            {"signal": "string.encoded_class"},
+            {"signal": "string.encoded_archive"},
+            {"signal": "string.encoded_blob"}
+          ]
+        }
+      ]
+    },
+    "evidence_required": [
+      "java.dynamic_define_class",
+      "java.base64_decode",
+      "java.decompress",
+      "java.crypto",
+      "string.encoded_class"
+    ],
+    "remediation": "Inspect the decoded payload in isolation. Do not run the file if the hidden class is not explained by the software's purpose.",
+    "tags": ["java", "execution", "obfuscation"],
+    "tests": [
+      {
+        "name": "defineClass with base64 decoding",
+        "expect": true,
+        "signals": ["java.dynamic_define_class", "java.base64_decode"]
+      },
+      {
+        "name": "defineClass alone",
+        "expect": false,
+        "signals": ["java.dynamic_define_class"]
+      }
+    ]
+  },
+  {
+    "id": "RATSCAN-JAVA-016",
+    "name": "Native library load from dropped or decoded data",
+    "category": "execution",
+    "description": "Java code loads a native library and can write, decode or decompress files, which suggests dropping and loading an embedded native payload.",
+    "severity": "HIGH",
+    "confidence": "MEDIUM",
+    "conditions": {
+      "all": [
+        {"signal": "java.native_load"},
+        {
+          "any": [
+            {"signal": "java.file_write"},
+            {"signal": "java.decompress"},
+            {"signal": "java.base64_decode"},
+            {"signal": "string.encoded_pe"},
+            {"signal": "string.encoded_archive"}
+          ]
+        }
+      ]
+    },
+    "evidence_required": [
+      "java.native_load",
+      "java.file_write",
+      "java.decompress",
+      "java.base64_decode",
+      "string.encoded_pe"
+    ],
+    "remediation": "Extract and inspect the native library in an isolated environment. Do not load native code from an untrusted mod or plugin.",
+    "tags": ["java", "native"],
+    "tests": [
+      {
+        "name": "native load with dropped payload",
+        "expect": true,
+        "signals": ["java.native_load", "java.file_write"]
+      },
+      {
+        "name": "native load only",
+        "expect": false,
+        "signals": ["java.native_load"]
+      }
+    ]
+  },
+  {
+    "id": "RATSCAN-JAVA-017",
+    "name": "Plugin console command dispatch in a dynamic context",
+    "category": "capability",
+    "description": "A Bukkit/Paper plugin dispatches server commands and also uses network, reflection, base64 decoding, process execution or clipboard access. Backdoor plugins often combine remote input with console commands.",
+    "severity": "LOW",
+    "confidence": "MEDIUM",
+    "conditions": {
+      "all": [
+        {"signal": "java.bukkit_dispatch"},
+        {
+          "any": [
+            {"signal": "java.network"},
+            {"signal": "java.reflection"},
+            {"signal": "java.base64_decode"},
+            {"signal": "java.exec_process"},
+            {"signal": "java.clipboard"}
+          ]
+        }
+      ]
+    },
+    "evidence_required": ["java.bukkit_dispatch", "java.network", "java.reflection", "java.exec_process"],
+    "remediation": "Review the code that dispatches console commands. Server operators should restrict plugin sources to trusted authors.",
+    "tags": ["java", "bukkit", "capability"],
+    "tests": [
+      {
+        "name": "dispatch with network",
+        "expect": true,
+        "signals": ["java.bukkit_dispatch", "java.network"]
+      },
+      {
+        "name": "dispatch alone",
+        "expect": false,
+        "signals": ["java.bukkit_dispatch"]
+      }
+    ]
+  },
+  {
+    "id": "RATSCAN-JAVA-018",
+    "name": "JNDI lookup combined with dynamic loading",
+    "category": "execution",
+    "description": "Java code performs a JNDI lookup and also uses network, class loading or reflection. This is the pattern behind JNDI injection attacks such as Log4Shell-style loaders.",
+    "severity": "HIGH",
+    "confidence": "MEDIUM",
+    "conditions": {
+      "all": [
+        {"signal": "java.jndi"},
+        {
+          "any": [
+            {"signal": "java.network"},
+            {"signal": "java.class_loading"},
+            {"signal": "java.reflection"}
+          ]
+        }
+      ]
+    },
+    "evidence_required": ["java.jndi", "java.network", "java.class_loading", "java.reflection"],
+    "remediation": "Review the JNDI lookup. Untrusted JNDI lookups can load remote code; keep the Minecraft server and libraries patched.",
+    "tags": ["java", "jndi", "execution"],
+    "tests": [
+      {
+        "name": "jndi with class loading",
+        "expect": true,
+        "signals": ["java.jndi", "java.class_loading"]
+      },
+      {
+        "name": "jndi alone",
+        "expect": false,
+        "signals": ["java.jndi"]
+      }
+    ]
+  },
+  {
+    "id": "RATSCAN-JAVA-019",
+    "name": "Unsafe memory access usage",
+    "category": "capability",
+    "description": "Java code references sun.misc.Unsafe or jdk.internal.misc.Unsafe. Libraries use it for performance, but it can also bypass language safety checks.",
+    "severity": "LOW",
+    "confidence": "LOW",
+    "conditions": {"signal": "java.unsafe"},
+    "evidence_required": ["java.unsafe"],
+    "remediation": "No action is needed on its own. Review the file if other indicators are present.",
+    "tags": ["java", "capability"],
+    "tests": [
+      {"name": "unsafe usage", "expect": true, "signals": ["java.unsafe"]},
+      {"name": "ordinary call", "expect": false, "signals": ["java.network"]}
+    ]
+  },
+  {
+    "id": "RATSCAN-JAVA-020",
+    "name": "JAR contains classes without mod or plugin metadata",
+    "category": "informational",
+    "description": "The archive contains Java classes but no recognized Fabric, Quilt, Forge, NeoForge, Bukkit or Paper metadata. This can be a library or a shaded component; it is informational only.",
+    "severity": "INFO",
+    "confidence": "MEDIUM",
+    "conditions": {"signal": "mc.meta.missing"},
+    "evidence_required": ["mc.meta.missing"],
+    "remediation": "No action is needed on its own. Check the archive source if you expected an installable mod or plugin.",
+    "tags": ["java", "minecraft", "informational"],
+    "tests": [
+      {"name": "missing metadata", "expect": true, "signals": ["mc.meta.missing"]},
+      {"name": "metadata present", "expect": false, "signals": ["mc.meta.multiple_platforms"]}
+    ]
+  }
+]

@@ -61,7 +61,9 @@ def inspect_zip(path: Path) -> dict[str, Any]:
             result["entries"] = len(infos)
             if len(infos) > MAX_ARCHIVE_ENTRIES:
                 result["resource_limit_exceeded"] = True
-                result["warnings"].append("Archive contains too many entries; inspection was limited.")
+                result["warnings"].append(
+                    "Archive contains too many entries; inspection was limited."
+                )
                 infos = infos[:MAX_ARCHIVE_ENTRIES]
 
             total_size = 0
@@ -117,20 +119,24 @@ def scan_file(file_path: str | os.PathLike[str]) -> dict[str, Any]:
         archive_result = inspect_zip(path)
         report["archive"] = archive_result
         if archive_result["suspicious_paths"]:
-            report["findings"].append({
-                "id": "ARCHIVE_PATH_TRAVERSAL",
-                "severity": "HIGH",
-                "description": "Archive contains member paths with absolute or parent-directory traversal components.",
-                "evidence": archive_result["suspicious_paths"][:20],
-            })
+            report["findings"].append(
+                {
+                    "id": "ARCHIVE_PATH_TRAVERSAL",
+                    "severity": "HIGH",
+                    "description": "Archive contains member paths with absolute or parent-directory traversal components.",
+                    "evidence": archive_result["suspicious_paths"][:20],
+                }
+            )
             report["verdict"] = "SUSPICIOUS"
         if archive_result["resource_limit_exceeded"]:
-            report["findings"].append({
-                "id": "ARCHIVE_RESOURCE_LIMIT",
-                "severity": "MEDIUM",
-                "description": "Archive metadata exceeds configured inspection limits.",
-                "evidence": archive_result["warnings"],
-            })
+            report["findings"].append(
+                {
+                    "id": "ARCHIVE_RESOURCE_LIMIT",
+                    "severity": "MEDIUM",
+                    "description": "Archive metadata exceeds configured inspection limits.",
+                    "evidence": archive_result["warnings"],
+                }
+            )
             if report["verdict"] == "INCONCLUSIVE":
                 report["verdict"] = "SUSPICIOUS"
 

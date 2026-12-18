@@ -1,0 +1,371 @@
+[
+  {
+    "id": "RATSCAN-PE-001",
+    "name": "Process injection API chain",
+    "category": "process-injection",
+    "description": "The executable imports a combination of APIs used for remote process injection: writing to another process's memory, creating a remote thread or APC, and opening or allocating in a target process. Imports show capability, not behaviour.",
+    "severity": "HIGH",
+    "confidence": "HIGH",
+    "conditions": {
+      "all": [
+        {"signal": "pe.import", "value_matches": "^(WriteProcessMemory|NtWriteVirtualMemory|NtWriteVirtualMemoryEx)$"},
+        {"signal": "pe.import", "value_matches": "^(CreateRemoteThread|CreateRemoteThreadEx|NtCreateThreadEx|RtlCreateUserThread|QueueUserAPC|NtQueueApcThread|SetThreadContext)$"},
+        {"signal": "pe.import", "value_matches": "^(OpenProcess|VirtualAllocEx|NtAllocateVirtualMemory|NtUnmapViewOfSection|ZwUnmapViewOfSection|VirtualProtectEx|NtProtectVirtualMemory)$"}
+      ]
+    },
+    "evidence_required": ["pe.import", "pe.api.injection"],
+    "remediation": "Do not run this executable unless it is a known debugging or security tool. Submit it to a sandbox for dynamic analysis.",
+    "tags": ["pe", "injection"],
+    "tests": [
+      {
+        "name": "full injection chain",
+        "expect": true,
+        "signals": [
+          {"key": "pe.import", "value": "OpenProcess"},
+          {"key": "pe.import", "value": "VirtualAllocEx"},
+          {"key": "pe.import", "value": "WriteProcessMemory"},
+          {"key": "pe.import", "value": "CreateRemoteThread"}
+        ]
+      },
+      {
+        "name": "only memory read imports",
+        "expect": false,
+        "signals": [
+          {"key": "pe.import", "value": "OpenProcess"},
+          {"key": "pe.import", "value": "WriteProcessMemory"}
+        ]
+      }
+    ]
+  },
+  {
+    "id": "RATSCAN-PE-002",
+    "name": "Credential access API usage",
+    "category": "credential-theft",
+    "description": "The executable imports APIs that read stored credentials, decrypt protected data or dump process memory (for example CredRead, CryptUnprotectData or MiniDumpWriteDump).",
+    "severity": "HIGH",
+    "confidence": "HIGH",
+    "conditions": {"signal": "pe.api.credential"},
+    "evidence_required": ["pe.api.credential", "pe.import"],
+    "remediation": "Do not run this executable unless you trust it. If it was run, change saved passwords and rotate tokens stored on the computer.",
+    "tags": ["pe", "credential"],
+    "tests": [
+      {"name": "credential API imported", "expect": true, "signals": ["pe.api.credential"]},
+      {"name": "network API only", "expect": false, "signals": ["pe.api.network"]}
+    ]
+  },
+  {
+    "id": "RATSCAN-PE-003",
+    "name": "Download and execute capability",
+    "category": "execution",
+    "description": "The executable imports URL download APIs together with process-creation APIs. This is a common capability of downloaders and droppers, though some installers do the same.",
+    "severity": "HIGH",
+    "confidence": "MEDIUM",
+    "conditions": {
+      "all": [{"signal": "pe.api.download"}, {"signal": "pe.api.process_create"}]
+    },
+    "evidence_required": ["pe.api.download", "pe.api.process_create", "pe.import"],
+    "remediation": "Verify what the executable downloads and starts. Do not run it if the behaviour is not expected.",
+    "tags": ["pe", "downloader", "execution"],
+    "tests": [
+      {
+        "name": "download and process creation",
+        "expect": true,
+        "signals": ["pe.api.download", "pe.api.process_create"]
+      },
+      {
+        "name": "download only",
+        "expect": false,
+        "signals": ["pe.api.download"]
+      }
+    ]
+  },
+  {
+    "id": "RATSCAN-PE-004",
+    "name": "Registry autostart persistence indicators",
+    "category": "persistence",
+    "description": "The executable imports registry or service write APIs and contains autostart, Run-key or scheduled-task strings.",
+    "severity": "HIGH",
+    "confidence": "HIGH",
+    "conditions": {
+      "all": [{"signal": "pe.api.persistence"}, {"signal": "string.persistence"}]
+    },
+    "evidence_required": ["pe.api.persistence", "string.persistence", "pe.import"],
+    "remediation": "Review the autostart behaviour. Do not run the executable if it should not persist; check your startup entries and scheduled tasks.",
+    "tags": ["pe", "persistence"],
+    "tests": [
+      {
+        "name": "registry write plus Run key string",
+        "expect": true,
+        "signals": ["pe.api.persistence", "string.persistence"]
+      },
+      {
+        "name": "registry write only",
+        "expect": false,
+        "signals": ["pe.api.persistence"]
+      }
+    ]
+  },
+  {
+    "id": "RATSCAN-PE-005",
+    "name": "Keylogging API combination",
+    "category": "credential-theft",
+    "description": "The executable imports Windows hook APIs together with keyboard-state or key-name APIs, a common keylogger pattern.",
+    "severity": "HIGH",
+    "confidence": "HIGH",
+    "conditions": {
+      "all": [
+        {"signal": "pe.import", "value_matches": "^(SetWindowsHookExA|SetWindowsHookExW|SetWindowsHookEx)$"},
+        {"signal": "pe.import", "value_matches": "^(GetAsyncKeyState|GetKeyState|GetKeyboardState|MapVirtualKeyA|MapVirtualKeyW|RegisterRawInputDevices)$"}
+      ]
+    },
+    "evidence_required": ["pe.import", "pe.api.keylog"],
+    "remediation": "Do not run this executable unless it is a known accessibility or input tool you trust. If it was run, change passwords from a clean device.",
+    "tags": ["pe", "keylogger"],
+    "tests": [
+      {
+        "name": "hook plus key state",
+        "expect": true,
+        "signals": [
+          {"key": "pe.import", "value": "SetWindowsHookExA"},
+          {"key": "pe.import", "value": "GetAsyncKeyState"}
+        ]
+      },
+      {
+        "name": "hook only",
+        "expect": false,
+        "signals": [{"key": "pe.import", "value": "SetWindowsHookExA"}]
+      }
+    ]
+  },
+  {
+    "id": "RATSCAN-PE-006",
+    "name": "Dynamic API resolution with executable memory manipulation",
+    "category": "obfuscation",
+    "description": "The executable resolves APIs at runtime (GetProcAddress and LoadLibrary) and changes memory protection or allocates executable memory. Packed software, JIT engines and loaders can use the same pattern.",
+    "severity": "LOW",
+    "confidence": "MEDIUM",
+    "conditions": {
+      "all": [
+        {"signal": "pe.import", "value_matches": "^GetProcAddress$"},
+        {"signal": "pe.import", "value_matches": "^(LoadLibraryA|LoadLibraryW|LoadLibraryExA|LoadLibraryExW)$"},
+        {"signal": "pe.import", "value_matches": "^(VirtualProtect|VirtualAlloc|VirtualAllocEx|NtProtectVirtualMemory|NtAllocateVirtualMemory)$"}
+      ]
+    },
+    "evidence_required": ["pe.import", "pe.api.dynamic_resolve"],
+    "remediation": "Packed or self-modifying code is difficult to audit. Prefer an unpacked build from the official source.",
+    "tags": ["pe", "obfuscation"],
+    "tests": [
+      {
+        "name": "runtime resolution with VirtualProtect",
+        "expect": true,
+        "signals": [
+          {"key": "pe.import", "value": "GetProcAddress"},
+          {"key": "pe.import", "value": "LoadLibraryA"},
+          {"key": "pe.import", "value": "VirtualProtect"}
+        ]
+      },
+      {
+        "name": "GetProcAddress only",
+        "expect": false,
+        "signals": [{"key": "pe.import", "value": "GetProcAddress"}]
+      }
+    ]
+  },
+  {
+    "id": "RATSCAN-PE-007",
+    "name": "High-entropy or writable-executable section",
+    "category": "obfuscation",
+    "description": "The executable has a section with very high entropy or a section that is both writable and executable. Packers, protectors and some JIT engines produce this; it is a weak indicator.",
+    "severity": "LOW",
+    "confidence": "MEDIUM",
+    "conditions": {
+      "any": [{"signal": "pe.high_entropy_section"}, {"signal": "pe.wx_section"}]
+    },
+    "evidence_required": ["pe.high_entropy_section", "pe.wx_section"],
+    "remediation": "Treat packed executables with extra care. Prefer an official build if available and scan with a second engine.",
+    "tags": ["pe", "obfuscation"],
+    "tests": [
+      {"name": "WX section", "expect": true, "signals": ["pe.wx_section"]},
+      {"name": "normal imports", "expect": false, "signals": ["pe.import"]}
+    ]
+  },
+  {
+    "id": "RATSCAN-PE-008",
+    "name": "Anti-analysis APIs with sensitive capabilities",
+    "category": "defense-evasion",
+    "description": "The executable uses debugger or sandbox detection APIs together with injection, credential, download or keylogging APIs.",
+    "severity": "MEDIUM",
+    "confidence": "MEDIUM",
+    "conditions": {
+      "all": [
+        {"signal": "pe.api.evasion"},
+        {
+          "any": [
+            {"signal": "pe.api.injection"},
+            {"signal": "pe.api.credential"},
+            {"signal": "pe.api.download"},
+            {"signal": "pe.api.keylog"}
+          ]
+        }
+      ]
+    },
+    "evidence_required": ["pe.api.evasion", "pe.api.injection", "pe.api.credential", "pe.api.download"],
+    "remediation": "Anti-analysis behaviour combined with sensitive APIs is suspicious. Do not run the executable; submit it to a sandbox.",
+    "tags": ["pe", "evasion"],
+    "tests": [
+      {
+        "name": "evasion with credential API",
+        "expect": true,
+        "signals": ["pe.api.evasion", "pe.api.credential"]
+      },
+      {
+        "name": "evasion alone",
+        "expect": false,
+        "signals": ["pe.api.evasion"]
+      }
+    ]
+  },
+  {
+    "id": "RATSCAN-PE-009",
+    "name": "Process creation with command interpreter indicators",
+    "category": "execution",
+    "description": "The executable creates processes and contains shell, interpreter, persistence or defense-evasion strings such as cmd.exe, PowerShell or Run keys.",
+    "severity": "MEDIUM",
+    "confidence": "MEDIUM",
+    "conditions": {
+      "all": [
+        {"signal": "pe.api.process_create"},
+        {
+          "any": [
+            {"signal": "string.shell_command"},
+            {"signal": "string.persistence"},
+            {"signal": "string.defense_evasion"}
+          ]
+        }
+      ]
+    },
+    "evidence_required": ["pe.api.process_create", "string.shell_command", "string.persistence"],
+    "remediation": "Review the command strings and process-creation imports. Some installers use these legitimately; treat unexplained use as suspicious.",
+    "tags": ["pe", "execution"],
+    "tests": [
+      {
+        "name": "process creation with PowerShell string",
+        "expect": true,
+        "signals": ["pe.api.process_create", "string.shell_command"]
+      },
+      {
+        "name": "process creation alone",
+        "expect": false,
+        "signals": ["pe.api.process_create"]
+      }
+    ]
+  },
+  {
+    "id": "RATSCAN-PE-010",
+    "name": "Embedded PE executable",
+    "category": "capability",
+    "description": "A second PE header was found inside the file. Self-extracting archives, installers and bundled tools do this legitimately, but attackers also embed executables in resources or overlays.",
+    "severity": "LOW",
+    "confidence": "LOW",
+    "conditions": {"signal": "pe.embedded_executable"},
+    "evidence_required": ["pe.embedded_executable"],
+    "remediation": "Confirm that the embedded executable is expected. Extract it only in an isolated environment if you need to inspect it.",
+    "tags": ["pe", "capability"],
+    "tests": [
+      {"name": "embedded executable", "expect": true, "signals": ["pe.embedded_executable"]},
+      {"name": "no embedded executable", "expect": false, "signals": ["pe.import"]}
+    ]
+  },
+  {
+    "id": "RATSCAN-PE-011",
+    "name": "Credential-dumping tooling indicators",
+    "category": "credential-theft",
+    "description": "The executable contains LSASS, Mimikatz or Sekurlsa strings together with credential, privilege, process or injection APIs.",
+    "severity": "MEDIUM",
+    "confidence": "MEDIUM",
+    "conditions": {
+      "all": [
+        {"signal": "string.lsass"},
+        {
+          "any": [
+            {"signal": "pe.api.privilege"},
+            {"signal": "pe.api.credential"},
+            {"signal": "pe.api.process_create"},
+            {"signal": "pe.api.injection"}
+          ]
+        }
+      ]
+    },
+    "evidence_required": ["string.lsass", "pe.api.privilege", "pe.api.credential", "pe.api.process_create"],
+    "remediation": "Do not run this executable unless it is an authorized security tool. If it was run, assume credentials stored on the computer are compromised.",
+    "tags": ["pe", "credential"],
+    "tests": [
+      {
+        "name": "LSASS string with privilege API",
+        "expect": true,
+        "signals": ["string.lsass", "pe.api.privilege"]
+      },
+      {
+        "name": "LSASS string alone",
+        "expect": false,
+        "signals": ["string.lsass"]
+      }
+    ]
+  },
+  {
+    "id": "RATSCAN-PE-012",
+    "name": "Clipboard or screen capture with network capability",
+    "category": "exfiltration",
+    "description": "The executable uses clipboard or screen-capture APIs together with network, download or process-creation APIs.",
+    "severity": "LOW",
+    "confidence": "MEDIUM",
+    "conditions": {
+      "all": [
+        {
+          "any": [
+            {"signal": "pe.api.clipboard"},
+            {"signal": "pe.api.screen"}
+          ]
+        },
+        {
+          "any": [
+            {"signal": "pe.api.network"},
+            {"signal": "pe.api.download"},
+            {"signal": "pe.api.process_create"}
+          ]
+        }
+      ]
+    },
+    "evidence_required": ["pe.api.clipboard", "pe.api.screen", "pe.api.network", "pe.api.download"],
+    "remediation": "Confirm that screen capture or clipboard access is part of the software's purpose. Do not run unexplained executables with this capability.",
+    "tags": ["pe", "exfiltration"],
+    "tests": [
+      {
+        "name": "clipboard with network",
+        "expect": true,
+        "signals": ["pe.api.clipboard", "pe.api.network"]
+      },
+      {
+        "name": "clipboard only",
+        "expect": false,
+        "signals": ["pe.api.clipboard"]
+      }
+    ]
+  },
+  {
+    "id": "RATSCAN-PE-013",
+    "name": "Malformed PE structure",
+    "category": "pe-structure",
+    "description": "The file starts like a Windows executable but its PE headers are invalid or truncated. The file may be corrupt or deliberately malformed.",
+    "severity": "LOW",
+    "confidence": "MEDIUM",
+    "conditions": {"signal": "pe.malformed"},
+    "evidence_required": ["pe.malformed"],
+    "remediation": "Re-download the file from its official source. Do not run an executable whose headers cannot be parsed.",
+    "tags": ["pe"],
+    "tests": [
+      {"name": "malformed PE", "expect": true, "signals": ["pe.malformed"]},
+      {"name": "valid imports", "expect": false, "signals": ["pe.import"]}
+    ]
+  }
+]

@@ -1,0 +1,12 @@
+{
+  "version": "builtin-empty-1",
+  "sources": [
+    {
+      "name": "builtin",
+      "description": "RATScan bundles no known-bad domains, IP addresses or hashes. Install a verified local intel pack with 'ratscan rules update'."
+    }
+  ],
+  "domains": {},
+  "ips": {},
+  "hashes": {}
+}

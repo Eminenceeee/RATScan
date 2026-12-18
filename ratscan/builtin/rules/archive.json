@@ -1,0 +1,112 @@
+[
+  {
+    "id": "ARCHIVE_PATH_TRAVERSAL",
+    "name": "Archive path traversal",
+    "category": "archive-safety",
+    "description": "An archive member name is absolute, uses a drive letter, contains parent-directory traversal ('..') or control characters. Extractors that do not sanitize names can write outside the destination directory.",
+    "severity": "HIGH",
+    "confidence": "HIGH",
+    "conditions": {"signal": "archive.path_traversal"},
+    "evidence_required": ["archive.path_traversal"],
+    "remediation": "Do not extract this archive with tools that do not sanitize member paths. Delete it unless its source is fully trusted.",
+    "tags": ["archive", "path-traversal"],
+    "tests": [
+      {"name": "parent traversal", "expect": true, "signals": ["archive.path_traversal"]},
+      {"name": "malformed archive only", "expect": false, "signals": ["archive.malformed"]}
+    ]
+  },
+  {
+    "id": "ARCHIVE_RESOURCE_LIMIT",
+    "name": "Archive resource limit exceeded",
+    "category": "archive-safety",
+    "description": "The archive exceeds configured safety limits (entry count, uncompressed size, compression ratio or nesting depth), which is typical of decompression bombs and zip bombs.",
+    "severity": "MEDIUM",
+    "confidence": "HIGH",
+    "conditions": {
+      "any": [
+        {"signal": "archive.resource_limit"},
+        {"signal": "archive.too_many_entries"},
+        {"signal": "archive.compression_ratio"},
+        {"signal": "archive.nesting_limit"}
+      ]
+    },
+    "evidence_required": [
+      "archive.resource_limit",
+      "archive.too_many_entries",
+      "archive.compression_ratio",
+      "archive.nesting_limit"
+    ],
+    "remediation": "Treat the archive as hostile until proven otherwise. Do not extract it with tools that lack size and ratio limits.",
+    "tags": ["archive", "zip-bomb"],
+    "tests": [
+      {"name": "ratio bomb", "expect": true, "signals": ["archive.compression_ratio"]},
+      {"name": "safe archive", "expect": false, "signals": ["archive.nested_archive"]}
+    ]
+  },
+  {
+    "id": "ARCHIVE_SYMLINK",
+    "name": "Symbolic link inside archive",
+    "category": "archive-safety",
+    "description": "An archive member has symbolic-link attributes. Symlinks can redirect writes to other files when an archive is extracted.",
+    "severity": "MEDIUM",
+    "confidence": "MEDIUM",
+    "conditions": {"signal": "archive.symlink"},
+    "evidence_required": ["archive.symlink"],
+    "remediation": "Do not extract this archive as-is. Inspect the link target and treat the archive as suspicious.",
+    "tags": ["archive", "symlink"],
+    "tests": [
+      {"name": "symlink member", "expect": true, "signals": ["archive.symlink"]},
+      {"name": "regular member", "expect": false, "signals": ["archive.nested_archive"]}
+    ]
+  },
+  {
+    "id": "ARCHIVE_MALFORMED",
+    "name": "Malformed archive or member",
+    "category": "archive-safety",
+    "description": "The archive directory or one of its members is structurally invalid or inconsistent with its declared size. Malformed archives are common in anti-analysis tricks and broken downloads.",
+    "severity": "LOW",
+    "confidence": "MEDIUM",
+    "conditions": {
+      "any": [{"signal": "archive.malformed"}, {"signal": "archive.malformed_entry"}]
+    },
+    "evidence_required": ["archive.malformed", "archive.malformed_entry"],
+    "remediation": "Re-download the file from its official source. Do not trust an archive that fails structural checks.",
+    "tags": ["archive"],
+    "tests": [
+      {"name": "bad zip", "expect": true, "signals": ["archive.malformed"]},
+      {"name": "path traversal only", "expect": false, "signals": ["archive.path_traversal"]}
+    ]
+  },
+  {
+    "id": "ARCHIVE_DUPLICATE_ENTRY",
+    "name": "Duplicate archive entry names",
+    "category": "archive-safety",
+    "description": "The archive contains multiple members with the same normalized name. Duplicate entries can hide different content from different inspection tools.",
+    "severity": "LOW",
+    "confidence": "MEDIUM",
+    "conditions": {"signal": "archive.duplicate_entry"},
+    "evidence_required": ["archive.duplicate_entry"],
+    "remediation": "Verify which entry name is expected. Do not trust the archive if the duplicate is unexplained.",
+    "tags": ["archive"],
+    "tests": [
+      {"name": "duplicate", "expect": true, "signals": ["archive.duplicate_entry"]},
+      {"name": "no duplicate", "expect": false, "signals": ["archive.encrypted"]}
+    ]
+  },
+  {
+    "id": "ARCHIVE_ENCRYPTED",
+    "name": "Encrypted archive member",
+    "category": "archive-safety",
+    "description": "An archive member is encrypted, so its contents cannot be inspected statically. Encrypted payloads are sometimes used to hide malicious content.",
+    "severity": "INFO",
+    "confidence": "MEDIUM",
+    "conditions": {"signal": "archive.encrypted"},
+    "evidence_required": ["archive.encrypted"],
+    "remediation": "Ask the author why the archive is password-protected, and do not run its contents unless they can be inspected.",
+    "tags": ["archive"],
+    "tests": [
+      {"name": "encrypted member", "expect": true, "signals": ["archive.encrypted"]},
+      {"name": "plain member", "expect": false, "signals": ["archive.nested_archive"]}
+    ]
+  }
+]

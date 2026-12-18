@@ -1,31 +1,71 @@
 [build-system]
-requires = ["setuptools>=69", "wheel"]
+requires = ["setuptools>=77", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "ratscan"
-version = "0.1.0"
-description = "Local-first static inspection tools for suspicious Minecraft mods and other files."
+dynamic = ["version"]
+description = "Local-first static malware inspection for Minecraft mods, plugins and other files."
 readme = "README.md"
 requires-python = ">=3.11"
-license = { text = "Apache-2.0" }
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 authors = [{ name = "RATScan contributors" }]
+keywords = ["security", "malware", "static-analysis", "minecraft", "mods", "plugins", "java", "pe"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Environment :: Console",
+  "Intended Audience :: End Users/Desktop",
+  "Intended Audience :: Information Technology",
+  "Operating System :: Microsoft :: Windows",
+  "Operating System :: MacOS",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Security",
+  "Topic :: Security :: Virus",
+  "Topic :: Utilities",
+]
 dependencies = []
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0", "ruff>=0.5"]
+dev = ["pytest>=8.0,<10", "ruff>=0.6,<1", "build>=1.0,<2"]
+yara = ["yara-python>=4.3,<5"]
 
 [project.scripts]
 ratscan = "ratscan.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/Eminenceeee/RATScan"
+Repository = "https://github.com/Eminenceeee/RATScan"
+Issues = "https://github.com/Eminenceeee/RATScan/issues"
+Changelog = "https://github.com/Eminenceeee/RATScan/blob/main/CHANGELOG.md"
+
+[tool.setuptools.dynamic]
+version = { attr = "ratscan.__version__" }
 
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["ratscan*"]
 
+[tool.setuptools.package-data]
+ratscan = ["builtin/*.json", "builtin/rules/*.json"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+filterwarnings = ["ignore:Duplicate name:UserWarning"]
 
 [tool.ruff]
 line-length = 100
 target-version = "py311"
+extend-exclude = [".venv", "build", "dist"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B"]
+ignore = ["E501"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["ratscan"]

@@ -1,0 +1,448 @@
+[
+  {
+    "id": "RATSCAN-SCRIPT-001",
+    "name": "Encoded command-line argument",
+    "category": "obfuscation",
+    "description": "The file contains an encoded command argument such as PowerShell -EncodedCommand/-enc. Encoded commands hide their content from the user; they are rare in legitimate game-related scripts.",
+    "severity": "HIGH",
+    "confidence": "HIGH",
+    "conditions": {
+      "any": [{"signal": "script.encoded_command"}, {"signal": "string.encoded_command"}]
+    },
+    "evidence_required": ["script.encoded_command", "string.encoded_command"],
+    "remediation": "Decode and read the command before running it. Do not run scripts that hide their actions in encoded commands unless you fully trust the source.",
+    "tags": ["script", "powershell", "obfuscation"],
+    "tests": [
+      {"name": "encoded PowerShell command", "expect": true, "signals": ["script.encoded_command"]},
+      {"name": "plain command", "expect": false, "signals": ["script.exec_process"]}
+    ]
+  },
+  {
+    "id": "RATSCAN-SCRIPT-002",
+    "name": "Decoded or evaluated code execution",
+    "category": "execution",
+    "description": "A script decodes data (base64, hex, decompression) and also evaluates or executes it (eval, exec, Invoke-Expression, subprocess). This is a common loader pattern.",
+    "severity": "HIGH",
+    "confidence": "HIGH",
+    "conditions": {
+      "all": [
+        {"signal": "script.decode_blob"},
+        {
+          "any": [
+            {"signal": "script.eval_exec"},
+            {"signal": "script.exec_process"},
+            {"signal": "script.dynamic_code"}
+          ]
+        }
+      ]
+    },
+    "evidence_required": ["script.decode_blob", "script.eval_exec", "script.exec_process", "script.dynamic_code"],
+    "remediation": "Decode the payload and inspect it in isolation. Do not run the script if the decoded content is not explained.",
+    "tags": ["script", "execution", "obfuscation"],
+    "tests": [
+      {
+        "name": "base64 decode plus eval",
+        "expect": true,
+        "signals": ["script.decode_blob", "script.eval_exec"]
+      },
+      {
+        "name": "decode only",
+        "expect": false,
+        "signals": ["script.decode_blob"]
+      }
+    ]
+  },
+  {
+    "id": "RATSCAN-SCRIPT-003",
+    "name": "Script downloads and runs code",
+    "category": "execution",
+    "description": "A script downloads content and then executes or evaluates it. This download-and-execute pattern is typical of droppers and loaders.",
+    "severity": "HIGH",
+    "confidence": "HIGH",
+    "conditions": {
+      "all": [
+        {
+          "any": [
+            {"signal": "script.download"},
+            {"signal": "script.download_pipe_execute"}
+          ]
+        },
+        {
+          "any": [
+            {"signal": "script.exec_process"},
+            {"signal": "script.eval_exec"},
+            {"signal": "script.dynamic_code"},
+            {"signal": "script.download_pipe_execute"}
+          ]
+        }
+      ]
+    },
+    "evidence_required": [
+      "script.download",
+      "script.download_pipe_execute",
+      "script.exec_process",
+      "script.eval_exec",
+      "script.dynamic_code"
+    ],
+    "remediation": "Do not run this script. It can fetch and start additional code from the internet. Report it to the software author or host.",
+    "tags": ["script", "dropper", "execution"],
+    "tests": [
+      {
+        "name": "PowerShell download and invoke",
+        "expect": true,
+        "signals": ["script.download", "script.eval_exec"]
+      },
+      {
+        "name": "download only",
+        "expect": false,
+        "signals": ["script.download"]
+      }
+    ]
+  },
+  {
+    "id": "RATSCAN-SCRIPT-004",
+    "name": "Obfuscated loader chain",
+    "category": "execution",
+    "description": "A script combines at least two obfuscation or code-loading techniques with execution, evaluation or downloading. This is a strong indicator of a malicious loader.",
+    "severity": "CRITICAL",
+    "confidence": "HIGH",
+    "conditions": {
+      "all": [
+        {
+          "any": [
+            {"signal": "script.download"},
+            {"signal": "script.download_pipe_execute"},
+            {"signal": "script.decode_blob"},
+            {"signal": "script.encoded_command"}
+          ]
+        },
+        {
+          "any": [
+            {"signal": "script.exec_process"},
+            {"signal": "script.eval_exec"},
+            {"signal": "script.dynamic_code"},
+            {"signal": "script.download_pipe_execute"}
+          ]
+        },
+        {
+          "at_least": {
+            "count": 2,
+            "of": [
+              {"signal": "script.encoded_command"},
+              {"signal": "script.decode_blob"},
+              {"signal": "script.obfuscation"},
+              {"signal": "script.hidden_execution"},
+              {"signal": "script.eval_exec"}
+            ]
+          }
+        }
+      ]
+    },
+    "evidence_required": [
+      "script.encoded_command",
+      "script.decode_blob",
+      "script.obfuscation",
+      "script.hidden_execution",
+      "script.eval_exec",
+      "script.download"
+    ],
+    "remediation": "Do not run this script. Quarantine it and report it to the source where you found it.",
+    "tags": ["script", "loader", "obfuscation"],
+    "tests": [
+      {
+        "name": "encoded hidden loader",
+        "expect": true,
+        "signals": ["script.encoded_command", "script.hidden_execution", "script.download", "script.eval_exec"]
+      },
+      {
+        "name": "benign encoded command",
+        "expect": false,
+        "signals": ["script.encoded_command"]
+      },
+      {
+        "name": "one obfuscation trick without loading",
+        "expect": false,
+        "signals": ["script.obfuscation", "script.eval_exec"]
+      }
+    ]
+  },
+  {
+    "id": "RATSCAN-SCRIPT-005",
+    "name": "Reverse shell pattern",
+    "category": "remote-access",
+    "description": "A script contains a reverse-shell pattern such as netcat with command execution, /dev/tcp redirection or a shell connected to a remote endpoint.",
+    "severity": "CRITICAL",
+    "confidence": "HIGH",
+    "conditions": {"signal": "script.reverse_shell"},
+    "evidence_required": ["script.reverse_shell"],
+    "remediation": "Do not run this script. It is designed to give someone remote control of the machine. Disconnect from the network if it was run.",
+    "tags": ["script", "remote-access"],
+    "tests": [
+      {"name": "bash tcp reverse shell", "expect": true, "signals": ["script.reverse_shell"]},
+      {"name": "ordinary network script", "expect": false, "signals": ["script.network"]}
+    ]
+  },
+  {
+    "id": "RATSCAN-SCRIPT-006",
+    "name": "Credential or token theft script",
+    "category": "credential-theft",
+    "description": "A script references Minecraft, Microsoft, Discord, browser or wallet credentials and has file, enumeration, network or process capability.",
+    "severity": "HIGH",
+    "confidence": "HIGH",
+    "conditions": {
+      "all": [
+        {
+          "any": [
+            {"signal": "string.mc_session"},
+            {"signal": "string.ms_auth"},
+            {"signal": "string.discord_token"},
+            {"signal": "string.discord_token_format"},
+            {"signal": "string.browser_credentials"},
+            {"signal": "string.crypto_wallet"},
+            {"signal": "string.lsass"}
+          ]
+        },
+        {
+          "any": [
+            {"signal": "script.file_read"},
+            {"signal": "script.file_enum"},
+            {"signal": "script.network"},
+            {"signal": "script.exec_process"}
+          ]
+        }
+      ]
+    },
+    "evidence_required": [
+      "string.mc_session",
+      "string.discord_token",
+      "string.browser_credentials",
+      "script.file_read",
+      "script.file_enum",
+      "script.network"
+    ],
+    "remediation": "Do not run this script. If it was run, rotate affected passwords, session tokens and Discord sessions from a clean device.",
+    "tags": ["script", "credential-theft"],
+    "tests": [
+      {
+        "name": "Discord token path with file read",
+        "expect": true,
+        "signals": ["string.discord_token", "script.file_read"]
+      },
+      {
+        "name": "credential reference only",
+        "expect": false,
+        "signals": ["string.mc_session"]
+      }
+    ]
+  },
+  {
+    "id": "RATSCAN-SCRIPT-007",
+    "name": "Persistence installed by script",
+    "category": "persistence",
+    "description": "A script contains autostart or scheduled-task references and can write files, modify the registry or start processes.",
+    "severity": "HIGH",
+    "confidence": "MEDIUM",
+    "conditions": {
+      "all": [
+        {
+          "any": [
+            {"signal": "script.persistence"},
+            {"signal": "string.persistence"}
+          ]
+        },
+        {
+          "any": [
+            {"signal": "script.registry_write"},
+            {"signal": "script.file_write"},
+            {"signal": "script.exec_process"},
+            {"signal": "script.persistence"}
+          ]
+        }
+      ]
+    },
+    "evidence_required": [
+      "script.persistence",
+      "string.persistence",
+      "script.registry_write",
+      "script.file_write",
+      "script.exec_process"
+    ],
+    "remediation": "Review the persistence changes. If they are not expected, do not run the script and check startup entries, scheduled tasks and cron jobs.",
+    "tags": ["script", "persistence"],
+    "tests": [
+      {
+        "name": "Run key string with registry write",
+        "expect": true,
+        "signals": ["string.persistence", "script.registry_write"]
+      },
+      {
+        "name": "persistence string only",
+        "expect": false,
+        "signals": ["string.persistence"]
+      }
+    ]
+  },
+  {
+    "id": "RATSCAN-SCRIPT-008",
+    "name": "Hidden execution flags",
+    "category": "defense-evasion",
+    "description": "A script uses hidden-window or execution-policy bypass flags, for example PowerShell -WindowStyle Hidden or -ExecutionPolicy Bypass. Some administrative scripts use these, so this is a weak indicator.",
+    "severity": "LOW",
+    "confidence": "MEDIUM",
+    "conditions": {"signal": "script.hidden_execution"},
+    "evidence_required": ["script.hidden_execution"],
+    "remediation": "Read the script before running it. Hidden execution flags make it harder to see what the script does.",
+    "tags": ["script", "evasion"],
+    "tests": [
+      {"name": "hidden window flag", "expect": true, "signals": ["script.hidden_execution"]},
+      {"name": "ordinary download", "expect": false, "signals": ["script.download"]}
+    ]
+  },
+  {
+    "id": "RATSCAN-SCRIPT-009",
+    "name": "Obfuscated script",
+    "category": "obfuscation",
+    "description": "A script uses obfuscation techniques such as eval-packed code, character-code arrays or hex-escaped strings. Obfuscation is not proof of malware by itself.",
+    "severity": "LOW",
+    "confidence": "MEDIUM",
+    "conditions": {"signal": "script.obfuscation"},
+    "evidence_required": ["script.obfuscation"],
+    "remediation": "Deobfuscate the script and read what it does before running it.",
+    "tags": ["script", "obfuscation"],
+    "tests": [
+      {"name": "packed JavaScript", "expect": true, "signals": ["script.obfuscation"]},
+      {"name": "ordinary script", "expect": false, "signals": ["script.network"]}
+    ]
+  },
+  {
+    "id": "RATSCAN-SCRIPT-010",
+    "name": "Input capture with exfiltration capability",
+    "category": "exfiltration",
+    "description": "A script captures keyboard input, screen content or clipboard data and can send or store it through network, file or process operations.",
+    "severity": "HIGH",
+    "confidence": "HIGH",
+    "conditions": {
+      "all": [
+        {
+          "any": [
+            {"signal": "script.input_capture"},
+            {"signal": "script.screen_capture"},
+            {"signal": "script.clipboard"}
+          ]
+        },
+        {
+          "any": [
+            {"signal": "script.network"},
+            {"signal": "script.file_write"},
+            {"signal": "script.exec_process"}
+          ]
+        }
+      ]
+    },
+    "evidence_required": [
+      "script.input_capture",
+      "script.screen_capture",
+      "script.clipboard",
+      "script.network",
+      "script.file_write"
+    ],
+    "remediation": "Do not run this script unless it is a known accessibility or productivity tool you trust.",
+    "tags": ["script", "keylogger", "exfiltration"],
+    "tests": [
+      {
+        "name": "keyboard listener with network",
+        "expect": true,
+        "signals": ["script.input_capture", "script.network"]
+      },
+      {
+        "name": "keyboard listener only",
+        "expect": false,
+        "signals": ["script.input_capture"]
+      }
+    ]
+  },
+  {
+    "id": "RATSCAN-SCRIPT-011",
+    "name": "Security-tool tampering actions",
+    "category": "defense-evasion",
+    "description": "The content contains commands that disable Windows Defender or AMSI, delete shadow copies or clear event logs.",
+    "severity": "MEDIUM",
+    "confidence": "MEDIUM",
+    "conditions": {
+      "any": [{"signal": "script.defense_evasion"}, {"signal": "string.defense_evasion"}]
+    },
+    "evidence_required": ["script.defense_evasion", "string.defense_evasion"],
+    "remediation": "Do not run the content. These actions weaken system security and are rarely legitimate in game mods, plugins or scripts.",
+    "tags": ["script", "evasion"],
+    "tests": [
+      {"name": "Defender exclusion command", "expect": true, "signals": ["string.defense_evasion"]},
+      {"name": "ordinary script", "expect": false, "signals": ["script.network"]}
+    ]
+  },
+  {
+    "id": "RATSCAN-SCRIPT-012",
+    "name": "Account or privilege manipulation",
+    "category": "impact",
+    "description": "A script changes local user accounts or adds members to privileged groups using commands such as 'net user' or 'net localgroup administrators'.",
+    "severity": "MEDIUM",
+    "confidence": "MEDIUM",
+    "conditions": {"signal": "script.account_change"},
+    "evidence_required": ["script.account_change"],
+    "remediation": "Review the account changes. Do not run the script if you did not expect it to modify local users or groups.",
+    "tags": ["script", "impact"],
+    "tests": [
+      {"name": "net user command", "expect": true, "signals": ["script.account_change"]},
+      {"name": "ordinary script", "expect": false, "signals": ["script.network"]}
+    ]
+  },
+  {
+    "id": "RATSCAN-SCRIPT-013",
+    "name": "Native code execution from script",
+    "category": "capability",
+    "description": "A script loads native libraries or calls native code through ctypes, cffi or similar interfaces. Some legitimate tools and installers do this.",
+    "severity": "LOW",
+    "confidence": "MEDIUM",
+    "conditions": {"signal": "script.native_call"},
+    "evidence_required": ["script.native_call"],
+    "remediation": "Review the native library and the code that calls it. Game-related scripts rarely need native calls.",
+    "tags": ["script", "capability"],
+    "tests": [
+      {"name": "ctypes call", "expect": true, "signals": ["script.native_call"]},
+      {"name": "ordinary script", "expect": false, "signals": ["script.network"]}
+    ]
+  },
+  {
+    "id": "RATSCAN-SCRIPT-014",
+    "name": "Dynamic code evaluation",
+    "category": "capability",
+    "description": "A script evaluates dynamic code or imports modules dynamically (eval, exec, Function constructor, dynamic import). This is a weak capability indicator.",
+    "severity": "LOW",
+    "confidence": "MEDIUM",
+    "conditions": {
+      "any": [{"signal": "script.eval_exec"}, {"signal": "script.dynamic_code"}]
+    },
+    "evidence_required": ["script.eval_exec", "script.dynamic_code"],
+    "remediation": "Review the evaluated code. No action is needed if it is part of a known library or framework.",
+    "tags": ["script", "capability"],
+    "tests": [
+      {"name": "eval call", "expect": true, "signals": ["script.eval_exec"]},
+      {"name": "ordinary script", "expect": false, "signals": ["script.network"]}
+    ]
+  },
+  {
+    "id": "RATSCAN-SCRIPT-015",
+    "name": "Remote content piped into an interpreter",
+    "category": "execution",
+    "description": "A shell script downloads content with curl or wget and pipes it directly into a shell or interpreter. This runs code that can change between scans.",
+    "severity": "HIGH",
+    "confidence": "HIGH",
+    "conditions": {"signal": "script.download_pipe_execute"},
+    "evidence_required": ["script.download_pipe_execute"],
+    "remediation": "Do not run this script. Download the content first, inspect it, and run it only if you trust the source.",
+    "tags": ["script", "execution"],
+    "tests": [
+      {"name": "curl piped to sh", "expect": true, "signals": ["script.download_pipe_execute"]},
+      {"name": "curl to file", "expect": false, "signals": ["script.network"]}
+    ]
+  }
+]

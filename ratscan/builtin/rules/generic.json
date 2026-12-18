@@ -1,0 +1,253 @@
+[
+  {
+    "id": "RATSCAN-GEN-001",
+    "name": "Discord webhook URL embedded",
+    "category": "exfiltration",
+    "description": "The file contains a Discord webhook URL. Webhooks are a common way to receive stolen data, although some legitimate software uses them for announcements.",
+    "severity": "LOW",
+    "confidence": "MEDIUM",
+    "conditions": {"signal": "url.discord_webhook"},
+    "evidence_required": ["url.discord_webhook"],
+    "remediation": "Confirm that the webhook belongs to the software author. Remove the webhook URL from your Discord server if the file was not expected to contact it.",
+    "tags": ["webhook", "exfiltration"],
+    "tests": [
+      {"name": "webhook present", "expect": true, "signals": ["url.discord_webhook"]},
+      {"name": "ordinary URL", "expect": false, "signals": ["url.remote"]}
+    ]
+  },
+  {
+    "id": "RATSCAN-GEN-002",
+    "name": "Credential data with suspicious exfiltration channel",
+    "category": "credential-theft",
+    "description": "Sensitive credential references (Minecraft session, Microsoft auth, Discord tokens, browser credentials or wallets) appear together with a Discord webhook, Telegram bot, paste service or Tor address. This combination is strongly associated with infostealers.",
+    "severity": "CRITICAL",
+    "confidence": "HIGH",
+    "conditions": {
+      "all": [
+        {
+          "any": [
+            {"signal": "url.discord_webhook"},
+            {"signal": "url.telegram_bot"},
+            {"signal": "url.paste_service"},
+            {"signal": "url.onion"}
+          ]
+        },
+        {
+          "any": [
+            {"signal": "string.mc_session"},
+            {"signal": "string.ms_auth"},
+            {"signal": "string.discord_token"},
+            {"signal": "string.discord_token_format"},
+            {"signal": "string.browser_credentials"},
+            {"signal": "string.crypto_wallet"},
+            {"signal": "string.lsass"}
+          ]
+        }
+      ]
+    },
+    "evidence_required": [
+      "url.discord_webhook",
+      "url.telegram_bot",
+      "url.paste_service",
+      "url.onion",
+      "string.mc_session",
+      "string.ms_auth",
+      "string.discord_token",
+      "string.browser_credentials",
+      "string.crypto_wallet"
+    ],
+    "remediation": "Do not run this file. Quarantine it, and if it was run, rotate your Minecraft/Microsoft session, change passwords and sign out of Discord and browsers.",
+    "tags": ["exfiltration", "credential-theft"],
+    "tests": [
+      {
+        "name": "webhook plus session token reference",
+        "expect": true,
+        "signals": ["url.discord_webhook", "string.mc_session"]
+      },
+      {
+        "name": "webhook alone",
+        "expect": false,
+        "signals": ["url.discord_webhook", "java.network"]
+      },
+      {
+        "name": "credential reference alone",
+        "expect": false,
+        "signals": ["string.mc_session", "java.network"]
+      }
+    ]
+  },
+  {
+    "id": "RATSCAN-GEN-003",
+    "name": "Telegram bot API URL embedded",
+    "category": "exfiltration",
+    "description": "The file contains a Telegram bot API URL. Bot APIs are commonly abused to receive stolen data or commands.",
+    "severity": "LOW",
+    "confidence": "MEDIUM",
+    "conditions": {"signal": "url.telegram_bot"},
+    "evidence_required": ["url.telegram_bot"],
+    "remediation": "Confirm that the bot endpoint belongs to the software author. A Telegram bot token in a public file allows anyone to read its messages; revoke it if leaked.",
+    "tags": ["exfiltration", "telegram"],
+    "tests": [
+      {"name": "telegram bot", "expect": true, "signals": ["url.telegram_bot"]},
+      {"name": "ordinary URL", "expect": false, "signals": ["url.remote"]}
+    ]
+  },
+  {
+    "id": "RATSCAN-GEN-004",
+    "name": "Tor hidden service URL embedded",
+    "category": "exfiltration",
+    "description": "The file references a .onion address. Tor hidden services hide the server's location and are rarely needed by game mods or plugins.",
+    "severity": "MEDIUM",
+    "confidence": "MEDIUM",
+    "conditions": {"signal": "url.onion"},
+    "evidence_required": ["url.onion"],
+    "remediation": "Do not run this file unless you fully understand why it contacts a Tor hidden service. Review it with a security professional.",
+    "tags": ["network", "tor"],
+    "tests": [
+      {"name": "onion URL", "expect": true, "signals": ["url.onion"]},
+      {"name": "normal domain", "expect": false, "signals": ["url.remote"]}
+    ]
+  },
+  {
+    "id": "RATSCAN-GEN-005",
+    "name": "Anonymous paste or file-sharing URL embedded",
+    "category": "exfiltration",
+    "description": "The file contains a URL to a paste or anonymous file-sharing service. These services are often used to host second-stage payloads or receive exfiltrated data.",
+    "severity": "LOW",
+    "confidence": "MEDIUM",
+    "conditions": {"signal": "url.paste_service"},
+    "evidence_required": ["url.paste_service"],
+    "remediation": "Identify what the URL is used for. Do not run the file if the link downloads code or receives data from a game mod or plugin.",
+    "tags": ["network", "exfiltration"],
+    "tests": [
+      {"name": "paste URL", "expect": true, "signals": ["url.paste_service"]},
+      {"name": "normal URL", "expect": false, "signals": ["url.remote"]}
+    ]
+  },
+  {
+    "id": "RATSCAN-GEN-006",
+    "name": "Raw IP address URL embedded",
+    "category": "network",
+    "description": "The file contains a URL that uses a raw IP address instead of a domain name. This is not malicious by itself, but is common for command-and-control servers.",
+    "severity": "LOW",
+    "confidence": "LOW",
+    "conditions": {"signal": "url.raw_ip"},
+    "evidence_required": ["url.raw_ip"],
+    "remediation": "Confirm that the IP address belongs to a service you expect. Game mods normally use domain names.",
+    "tags": ["network"],
+    "tests": [
+      {"name": "raw IP URL", "expect": true, "signals": ["url.raw_ip"]},
+      {"name": "domain URL", "expect": false, "signals": ["url.remote"]}
+    ]
+  },
+  {
+    "id": "RATSCAN-GEN-007",
+    "name": "Embedded private key",
+    "category": "exposure",
+    "description": "A string looks like a private key header. If the key is real, anyone who obtains the file can impersonate its owner.",
+    "severity": "MEDIUM",
+    "confidence": "MEDIUM",
+    "conditions": {"signal": "string.private_key"},
+    "evidence_required": ["string.private_key"],
+    "remediation": "Treat the key as compromised if it is real: revoke and rotate it. Test fixtures should not contain real private keys.",
+    "tags": ["credential", "exposure"],
+    "tests": [
+      {"name": "private key header", "expect": true, "signals": ["string.private_key"]},
+      {"name": "public text", "expect": false, "signals": ["url.remote"]}
+    ]
+  },
+  {
+    "id": "RATSCAN-GEN-008",
+    "name": "Self-identifying malware terminology",
+    "category": "informational",
+    "description": "Strings use terminology such as 'stealer', 'keylogger' or 'exfiltration'. This is informational only; security tools and documentation can contain the same words.",
+    "severity": "INFO",
+    "confidence": "LOW",
+    "conditions": {"signal": "string.malware_terminology"},
+    "evidence_required": ["string.malware_terminology"],
+    "remediation": "No action needed on its own. Consider the surrounding indicators and the source of the file.",
+    "tags": ["informational"],
+    "tests": [
+      {"name": "terminology present", "expect": true, "signals": ["string.malware_terminology"]},
+      {"name": "nothing", "expect": false, "signals": ["url.remote"]}
+    ]
+  },
+  {
+    "id": "RATSCAN-GEN-009",
+    "name": "Encoded executable or archive payload",
+    "category": "obfuscation",
+    "description": "A base64 or hex encoded string decodes to an executable, Java class, archive, serialized object or gzip stream. Encoded payloads are used to hide second-stage code.",
+    "severity": "MEDIUM",
+    "confidence": "MEDIUM",
+    "conditions": {
+      "any": [
+        {"signal": "string.encoded_archive"},
+        {"signal": "string.encoded_pe"},
+        {"signal": "string.encoded_class"},
+        {"signal": "string.encoded_serialized"},
+        {"signal": "string.encoded_gzip"}
+      ]
+    },
+    "evidence_required": [
+      "string.encoded_archive",
+      "string.encoded_pe",
+      "string.encoded_class",
+      "string.encoded_serialized",
+      "string.encoded_gzip"
+    ],
+    "remediation": "Extract and inspect the payload in an isolated environment. Do not run the file if the payload is not explained by the software's purpose.",
+    "tags": ["obfuscation", "encoded-payload"],
+    "tests": [
+      {"name": "encoded class", "expect": true, "signals": ["string.encoded_class"]},
+      {"name": "encoded plain text", "expect": false, "signals": ["string.encoded_blob"]}
+    ]
+  },
+  {
+    "id": "RATSCAN-GEN-010",
+    "name": "URL shortener embedded",
+    "category": "network",
+    "description": "The file contains a shortened URL, which hides the final destination. This is informational only; shorteners are also used for ordinary links.",
+    "severity": "INFO",
+    "confidence": "MEDIUM",
+    "conditions": {"signal": "url.shortener"},
+    "evidence_required": ["url.shortener"],
+    "remediation": "Expand the short URL with a link-preview service before opening it.",
+    "tags": ["network", "informational"],
+    "tests": [
+      {"name": "short URL", "expect": true, "signals": ["url.shortener"]},
+      {"name": "normal URL", "expect": false, "signals": ["url.remote"]}
+    ]
+  },
+  {
+    "id": "RATSCAN-INTEL-001",
+    "name": "Known malicious URL, domain or IP (threat intelligence)",
+    "category": "threat-intelligence",
+    "description": "A URL, domain or IP address in the file matches an entry in the locally installed threat-intelligence pack.",
+    "severity": "HIGH",
+    "confidence": "HIGH",
+    "conditions": {"signal": "url.known_bad"},
+    "evidence_required": ["url.known_bad"],
+    "remediation": "Do not run this file. Block the indicator at your network boundary and verify the file with a trusted analyst.",
+    "tags": ["intel", "network"],
+    "tests": [
+      {"name": "intel hit", "expect": true, "signals": ["url.known_bad"]},
+      {"name": "unknown URL", "expect": false, "signals": ["url.remote"]}
+    ]
+  },
+  {
+    "id": "RATSCAN-INTEL-002",
+    "name": "Known malicious file hash (threat intelligence)",
+    "category": "threat-intelligence",
+    "description": "The SHA-256 hash of the scanned file matches an entry in the locally installed threat-intelligence pack.",
+    "severity": "CRITICAL",
+    "confidence": "HIGH",
+    "conditions": {"signal": "file.known_bad_hash"},
+    "evidence_required": ["file.known_bad_hash"],
+    "remediation": "Do not run this file. Quarantine it and follow your incident-response procedure.",
+    "tags": ["intel", "hash"],
+    "tests": [
+      {"name": "hash hit", "expect": true, "signals": ["file.known_bad_hash"]},
+      {"name": "no hit", "expect": false, "signals": ["url.remote"]}
+    ]
+  }
+]

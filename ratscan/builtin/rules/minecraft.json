@@ -1,0 +1,78 @@
+[
+  {
+    "id": "MC_META_MALFORMED",
+    "name": "Malformed Minecraft metadata",
+    "category": "metadata",
+    "description": "A Minecraft mod or plugin metadata file is malformed or misses required fields. This indicates a broken or non-standard package; metadata errors alone are not proof of malware.",
+    "severity": "LOW",
+    "confidence": "HIGH",
+    "conditions": {
+      "any": [{"signal": "mc.meta.malformed"}, {"signal": "mc.meta.missing_field"}]
+    },
+    "evidence_required": ["mc.meta.malformed", "mc.meta.missing_field"],
+    "remediation": "Verify that the file is complete and comes from the official mod or plugin source. Report malformed packages to the author or host.",
+    "tags": ["minecraft", "metadata"],
+    "tests": [
+      {"name": "missing field", "expect": true, "signals": ["mc.meta.missing_field"]},
+      {"name": "valid metadata", "expect": false, "signals": ["mc.meta.multiple_platforms"]}
+    ]
+  },
+  {
+    "id": "MC_META_CLASS_MISSING",
+    "name": "Declared class or resource missing from archive",
+    "category": "metadata",
+    "description": "plugin.yml, paper-plugin.yml, Fabric/Quilt entrypoints or a mixin configuration reference a class or resource that does not exist in the archive. The archive may be incomplete or deliberately mispackaged.",
+    "severity": "LOW",
+    "confidence": "HIGH",
+    "conditions": {
+      "any": [
+        {"signal": "mc.meta.main_class_missing"},
+        {"signal": "mc.meta.entrypoint_missing"},
+        {"signal": "mc.meta.mixin_missing"}
+      ]
+    },
+    "evidence_required": [
+      "mc.meta.main_class_missing",
+      "mc.meta.entrypoint_missing",
+      "mc.meta.mixin_missing"
+    ],
+    "remediation": "Check that the archive is complete and unmodified. If the missing class is unexpected, download the file again from the official source.",
+    "tags": ["minecraft", "metadata"],
+    "tests": [
+      {"name": "missing main", "expect": true, "signals": ["mc.meta.main_class_missing"]},
+      {"name": "no metadata problem", "expect": false, "signals": ["mc.meta.java_agent"]}
+    ]
+  },
+  {
+    "id": "MC_META_SUSPICIOUS_TEXT",
+    "name": "Invisible text-control characters in metadata",
+    "category": "evasion",
+    "description": "A mod or plugin metadata field contains zero-width or bidirectional text-control characters. These characters can hide misleading names or descriptions from users.",
+    "severity": "MEDIUM",
+    "confidence": "MEDIUM",
+    "conditions": {"signal": "mc.meta.suspicious_text"},
+    "evidence_required": ["mc.meta.suspicious_text"],
+    "remediation": "Treat the file as suspicious. Report it to the mod or plugin host and inspect the metadata in a hex or Unicode-aware editor.",
+    "tags": ["minecraft", "metadata", "obfuscation"],
+    "tests": [
+      {"name": "hidden characters", "expect": true, "signals": ["mc.meta.suspicious_text"]},
+      {"name": "normal metadata", "expect": false, "signals": ["mc.meta.missing_field"]}
+    ]
+  },
+  {
+    "id": "MC_META_JAVA_AGENT",
+    "name": "Java agent entry point declared in manifest",
+    "category": "capability",
+    "description": "The JAR manifest declares Premain-Class or Agent-Class, which lets the code run as a Java agent outside normal mod or plugin loading. Some tools do this legitimately, but it is unusual for game mods.",
+    "severity": "LOW",
+    "confidence": "MEDIUM",
+    "conditions": {"signal": "mc.meta.java_agent"},
+    "evidence_required": ["mc.meta.java_agent"],
+    "remediation": "Confirm that the file is intended to be loaded as a Java agent. Do not attach it to a game or server process unless you trust the source.",
+    "tags": ["minecraft", "java"],
+    "tests": [
+      {"name": "agent manifest", "expect": true, "signals": ["mc.meta.java_agent"]},
+      {"name": "no agent", "expect": false, "signals": ["mc.meta.multiple_platforms"]}
+    ]
+  }
+]

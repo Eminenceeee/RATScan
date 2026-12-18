@@ -1,0 +1,14 @@
+{
+  "schema_version": "1.0",
+  "rules_version": "2026.12.1",
+  "description": "Built-in RATScan detection rule pack. No known-bad observables are bundled; intel comes from verified local updates.",
+  "rule_files": [
+    "rules/archive.json",
+    "rules/minecraft.json",
+    "rules/generic.json",
+    "rules/java.json",
+    "rules/pe.json",
+    "rules/script.json"
+  ],
+  "intel_file": "intel.json"
+}
