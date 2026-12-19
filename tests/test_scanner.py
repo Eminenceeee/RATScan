@@ -42,6 +42,17 @@ def test_scans_regular_file(tmp_path) -> None:
     "member_name",
     ["../outside.txt", r"folder\..\outside.txt", "/outside.txt", "C:/outside.txt", r"\\server\share\outside.txt"],
 )
+def test_sha256_file_matches_empty_file_digest(tmp_path) -> None:
+    import hashlib
+
+    from ratscan.scanner import sha256_file
+
+    sample = tmp_path / "empty.bin"
+    sample.write_bytes(b"")
+
+    assert sha256_file(sample) == hashlib.sha256(b"").hexdigest()
+
+
 def test_sha256_file_supports_small_streaming_chunks(tmp_path) -> None:
     import hashlib
 
