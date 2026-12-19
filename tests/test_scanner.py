@@ -42,6 +42,29 @@ def test_scans_regular_file(tmp_path) -> None:
     "member_name",
     ["../outside.txt", r"folder\..\outside.txt", "/outside.txt", "C:/outside.txt", r"\\server\share\outside.txt"],
 )
+def test_sha256_file_supports_small_streaming_chunks(tmp_path) -> None:
+    import hashlib
+
+    from ratscan.scanner import sha256_file
+
+    sample = tmp_path / "chunked.bin"
+    payload = b"ratscan-streaming-test" * 100
+    sample.write_bytes(payload)
+
+    assert sha256_file(sample, chunk_size=7) == hashlib.sha256(payload).hexdigest()
+
+
+@pytest.mark.parametrize("chunk_size", [0, -1, True, 1.5])
+def test_sha256_file_rejects_invalid_chunk_sizes(tmp_path, chunk_size) -> None:
+    from ratscan.scanner import sha256_file
+
+    sample = tmp_path / "chunked.bin"
+    sample.write_bytes(b"data")
+
+    with pytest.raises(ValueError, match="positive integer"):
+        sha256_file(sample, chunk_size=chunk_size)
+
+
 def test_report_contains_stable_top_level_fields(tmp_path) -> None:
     sample = tmp_path / "report-check.txt"
     sample.write_text("report", encoding="utf-8")
