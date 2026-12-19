@@ -46,7 +46,8 @@ For a source checkout without installing the CLI:
 python -m ratscan scan path/to/file
 ```
 
-See [docs/CLI.md](docs/CLI.md) for command options and exit codes.
+See [docs/CLI.md](docs/CLI.md) for command options and exit codes, and
+[docs/REPORT_FORMAT.md](docs/REPORT_FORMAT.md) for the JSON report structure.
 
 ## Initial scan output
 
