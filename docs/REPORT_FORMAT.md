@@ -1,0 +1,41 @@
+# RATScan JSON report format
+
+RATScan emits one JSON object per scanned file. The report is intended for human review and simple automation; it is not a certification that a file is safe.
+
+## Top-level fields
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `path` | string | Resolved path of the scanned file. |
+| `name` | string | Basename of the scanned file. |
+| `size_bytes` | integer | File size reported by the filesystem. |
+| `sha256` | string | SHA-256 digest of the file bytes. |
+| `format` | string | Best-effort format identification. Extension-only results are explicitly marked unverified. |
+| `verdict` | string | `INCONCLUSIVE` by default; `SUSPICIOUS` when a configured indicator is found. |
+| `findings` | array | Structured indicators with an ID, severity, description, and evidence. |
+| `notes` | array | Scope and interpretation caveats. |
+| `archive` | object | Present when a ZIP/JAR signature is identified. Contains central-directory metadata checks. |
+
+## Verdict interpretation
+
+- `INCONCLUSIVE`: current checks did not establish a suspicious condition. This is not a clean bill of health.
+- `SUSPICIOUS`: at least one configured indicator was found and should be reviewed.
+
+The current implementation does not produce a `SAFE` verdict. It does not run files, load classes, decompress arbitrary members to disk, or perform behavioral analysis.
+
+## Finding structure
+
+Each finding includes:
+
+- `id`: stable machine-readable identifier.
+- `severity`: an initial triage level, not a probability.
+- `description`: a human-readable explanation.
+- `evidence`: the observed values that triggered the finding.
+
+Consumers should tolerate additional fields in future report versions and should not treat an unknown finding ID as proof of safety.
+
+## Archive object
+
+The archive object currently reports whether a ZIP structure was recognized, the number of central-directory entries, suspicious member paths, whether configured metadata limits were exceeded, and any parser/limit warnings.
+
+RATScan does not extract archive members. Declared uncompressed sizes and paths are metadata supplied by the archive and must be treated as untrusted.
