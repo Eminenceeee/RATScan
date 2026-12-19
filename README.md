@@ -46,6 +46,8 @@ For a source checkout without installing the CLI:
 python -m ratscan scan path/to/file
 ```
 
+See [docs/CLI.md](docs/CLI.md) for command options and exit codes.
+
 ## Initial scan output
 
 The first milestone reports basic file facts and SHA-256. Detection engines and format-specific analyzers will be added incrementally. Unsupported formats are reported as **inconclusive**, not clean.
