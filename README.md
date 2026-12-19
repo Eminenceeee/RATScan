@@ -30,7 +30,7 @@ Requires Python 3.11 or newer.
 ```bash
 python -m venv .venv
 # Windows:
-.venv\Scripts\activate
+.venv\\Scripts\\activate
 # macOS/Linux:
 source .venv/bin/activate
 
@@ -51,14 +51,18 @@ The first milestone reports basic file facts and SHA-256. Detection engines and 
 ## Roadmap
 
 - [x] Public project repository and safety-first project policy
-- [ ] Core CLI and hashing
-- [ ] Safe archive inspection with resource limits
+- [x] Core CLI and hashing
+- [x] Safe archive metadata inspection with resource limits
 - [ ] Java JAR inspection
 - [ ] Windows PE metadata inspection
 - [ ] YARA rule integration
 - [ ] ClamAV integration
 - [ ] Structured JSON and HTML reports
 - [ ] Desktop application
+
+## Archive inspection notes
+
+See [docs/ARCHIVE_SAFETY.md](docs/ARCHIVE_SAFETY.md) for current ZIP path checks, resource limits, regression coverage, and known parser-level limitations.
 
 ## Contributing
 
