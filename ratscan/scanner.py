@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -14,6 +15,7 @@ from typing import Any
 MAX_ARCHIVE_ENTRIES = 5_000
 MAX_MEMBER_UNCOMPRESSED = 100 * 1024 * 1024
 MAX_TOTAL_UNCOMPRESSED = 500 * 1024 * 1024
+_WINDOWS_DRIVE_PATH = re.compile(r"^[a-zA-Z]:")
 
 
 def sha256_file(path: Path, chunk_size: int = 1024 * 1024) -> str:
@@ -26,15 +28,15 @@ def sha256_file(path: Path, chunk_size: int = 1024 * 1024) -> str:
 
 def identify_format(header: bytes, suffix: str) -> str:
     """Identify common formats using magic bytes where practical."""
-    if header.startswith(b"PK\x03\x04") or header.startswith(b"PK\x05\x06"):
+    if header.startswith((b"PK\\x03\\x04", b"PK\\x05\\x06")):
         return "ZIP archive (possibly JAR)"
     if header.startswith(b"MZ"):
         return "Windows PE/DOS executable"
-    if header.startswith(b"\x7fELF"):
+    if header.startswith(b"\\x7fELF"):
         return "ELF executable"
-    if header.startswith(b"\xca\xfe\xba\xbe"):
+    if header.startswith(b"\\xca\\xfe\\xba\\xbe"):
         return "Java class file"
-    if header.startswith(b"\x1f\x8b"):
+    if header.startswith(b"\\x1f\\x8b"):
         return "GZIP compressed data"
     if header.startswith(b"#!"):
         return "Script"
@@ -43,6 +45,18 @@ def identify_format(header: bytes, suffix: str) -> str:
     if suffix.lower() in {".exe", ".dll", ".sys"}:
         return "Windows executable extension (unverified)"
     return "Unknown"
+
+
+def _is_unsafe_archive_path(name: str) -> bool:
+    """Return whether a normalized ZIP member name is absolute or traverses upward."""
+    normalized = name.replace("\\\\", "/")
+    parts = normalized.split("/")
+    return (
+        normalized.startswith("/")
+        or normalized.startswith("//")
+        or bool(_WINDOWS_DRIVE_PATH.match(normalized))
+        or any(part == ".." for part in parts)
+    )
 
 
 def inspect_zip(path: Path) -> dict[str, Any]:
@@ -66,9 +80,8 @@ def inspect_zip(path: Path) -> dict[str, Any]:
 
             total_size = 0
             for info in infos:
-                name = info.filename.replace("\\", "/")
-                parts = name.split("/")
-                if name.startswith("/") or any(part == ".." for part in parts):
+                name = info.filename.replace("\\\\", "/")
+                if _is_unsafe_archive_path(name):
                     result["suspicious_paths"].append(name[:240])
 
                 if info.file_size > MAX_MEMBER_UNCOMPRESSED:
