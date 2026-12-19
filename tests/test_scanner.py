@@ -145,6 +145,16 @@ def test_cli_can_fail_on_suspicious_archive(tmp_path, monkeypatch, capsys) -> No
     assert '"verdict": "SUSPICIOUS"' in capsys.readouterr().out
 
 
+def test_cli_version_flag_prints_package_version(monkeypatch, capsys) -> None:
+    monkeypatch.setattr("sys.argv", ["ratscan", "--version"])
+
+    with pytest.raises(SystemExit) as exc_info:
+        main()
+
+    assert exc_info.value.code == 0
+    assert capsys.readouterr().out.strip() == "ratscan 0.1.0"
+
+
 def test_cli_default_exit_status_remains_zero_for_inconclusive(tmp_path, monkeypatch) -> None:
     sample = tmp_path / "unknown.txt"
     sample.write_text("unknown", encoding="utf-8")
