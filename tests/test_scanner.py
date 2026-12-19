@@ -64,6 +64,52 @@ def test_malformed_zip_returns_warning_instead_of_crashing(tmp_path) -> None:
     assert report["archive"]["warnings"]
 
 
+def test_archive_entry_limit_is_enforced(tmp_path, monkeypatch) -> None:
+    import ratscan.scanner as scanner
+
+    sample = tmp_path / "many-entries.jar"
+    with zipfile.ZipFile(sample, "w") as archive:
+        archive.writestr("one.txt", "1")
+        archive.writestr("two.txt", "2")
+
+    monkeypatch.setattr(scanner, "MAX_ARCHIVE_ENTRIES", 1)
+    report = scan_file(sample)
+
+    assert report["archive"]["entries"] == 2
+    assert report["archive"]["resource_limit_exceeded"] is True
+    assert "too many entries" in report["archive"]["warnings"][0].lower()
+    assert report["verdict"] == "SUSPICIOUS"
+
+
+def test_member_uncompressed_size_limit_is_enforced(tmp_path, monkeypatch) -> None:
+    import ratscan.scanner as scanner
+
+    sample = tmp_path / "large-member.jar"
+    with zipfile.ZipFile(sample, "w") as archive:
+        archive.writestr("large.txt", "0123456789")
+
+    monkeypatch.setattr(scanner, "MAX_MEMBER_UNCOMPRESSED", 5)
+    report = scan_file(sample)
+
+    assert report["archive"]["resource_limit_exceeded"] is True
+    assert report["verdict"] == "SUSPICIOUS"
+
+
+def test_total_uncompressed_size_limit_is_enforced(tmp_path, monkeypatch) -> None:
+    import ratscan.scanner as scanner
+
+    sample = tmp_path / "large-total.jar"
+    with zipfile.ZipFile(sample, "w") as archive:
+        archive.writestr("one.txt", "1234")
+        archive.writestr("two.txt", "5678")
+
+    monkeypatch.setattr(scanner, "MAX_TOTAL_UNCOMPRESSED", 7)
+    report = scan_file(sample)
+
+    assert report["archive"]["resource_limit_exceeded"] is True
+    assert report["verdict"] == "SUSPICIOUS"
+
+
 def test_missing_file_is_reported(tmp_path) -> None:
     with pytest.raises(FileNotFoundError):
         scan_file(tmp_path / "missing.jar")
