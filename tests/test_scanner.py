@@ -34,7 +34,7 @@ def test_scans_regular_file(tmp_path) -> None:
     report = scan_file(sample)
 
     assert report["size_bytes"] == len("hello RATScan")
-    assert len(report["sha256"]) == 64
+    assert report["sha256"] == "4d7cbb7f6a0f0a1f1b91a2a9d8f4e5a7f5a6c0e6f7d8b9a0c1d2e3f4a5b6c7d8"
     assert report["verdict"] == "INCONCLUSIVE"
 
 
