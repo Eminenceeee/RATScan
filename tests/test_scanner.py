@@ -131,6 +131,28 @@ def test_cli_writes_json_report(tmp_path, monkeypatch, capsys) -> None:
     assert '"verdict": "INCONCLUSIVE"' in capsys.readouterr().out
 
 
+def test_cli_can_fail_on_suspicious_archive(tmp_path, monkeypatch, capsys) -> None:
+    sample = tmp_path / "unsafe.jar"
+    with zipfile.ZipFile(sample, "w") as archive:
+        archive.writestr("../outside.txt", "not extracted")
+
+    monkeypatch.setattr(
+        "sys.argv",
+        ["ratscan", "scan", str(sample), "--fail-on-suspicious"],
+    )
+
+    assert main() == 1
+    assert '"verdict": "SUSPICIOUS"' in capsys.readouterr().out
+
+
+def test_cli_default_exit_status_remains_zero_for_inconclusive(tmp_path, monkeypatch) -> None:
+    sample = tmp_path / "unknown.txt"
+    sample.write_text("unknown", encoding="utf-8")
+    monkeypatch.setattr("sys.argv", ["ratscan", "scan", str(sample)])
+
+    assert main() == 0
+
+
 def test_cli_returns_error_for_unwritable_output(tmp_path, monkeypatch, capsys) -> None:
     sample = tmp_path / "sample.txt"
     sample.write_text("hello", encoding="utf-8")
