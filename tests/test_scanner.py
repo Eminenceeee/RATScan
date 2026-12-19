@@ -24,32 +24,11 @@ def test_scans_regular_file(tmp_path) -> None:
     assert report["verdict"] == "INCONCLUSIVE"
 
 
-def test_flags_archive_parent_path(tmp_path) -> None:
+@pytest.mark.parametrize("member_name", ["../outside.txt", r"folder\\..\\outside.txt", "/outside.txt", "C:/outside.txt", r"\\\\server\\share\\outside.txt"])
+def test_flags_unsafe_archive_member_paths(tmp_path, member_name: str) -> None:
     sample = tmp_path / "sample.jar"
     with zipfile.ZipFile(sample, "w") as archive:
-        archive.writestr("../outside.txt", "not extracted")
-
-    report = scan_file(sample)
-
-    assert report["verdict"] == "SUSPICIOUS"
-    assert report["findings"][0]["id"] == "ARCHIVE_PATH_TRAVERSAL"
-
-
-def test_flags_windows_style_archive_traversal(tmp_path) -> None:
-    sample = tmp_path / "windows-path.jar"
-    with zipfile.ZipFile(sample, "w") as archive:
-        archive.writestr(r"folder\\..\\outside.txt", "not extracted")
-
-    report = scan_file(sample)
-
-    assert report["verdict"] == "SUSPICIOUS"
-    assert "../outside.txt" not in report["archive"]["suspicious_paths"][0]
-
-
-def test_flags_absolute_archive_member(tmp_path) -> None:
-    sample = tmp_path / "absolute.jar"
-    with zipfile.ZipFile(sample, "w") as archive:
-        archive.writestr("/outside.txt", "not extracted")
+        archive.writestr(member_name, "not extracted")
 
     report = scan_file(sample)
 
