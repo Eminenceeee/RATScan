@@ -19,6 +19,9 @@ _WINDOWS_DRIVE_PATH = re.compile(r"^[a-zA-Z]:")
 
 
 def sha256_file(path: Path, chunk_size: int = 1024 * 1024) -> str:
+    if not isinstance(chunk_size, int) or isinstance(chunk_size, bool) or chunk_size <= 0:
+        raise ValueError("chunk_size must be a positive integer")
+
     digest = hashlib.sha256()
     with path.open("rb") as handle:
         for chunk in iter(lambda: handle.read(chunk_size), b""):
