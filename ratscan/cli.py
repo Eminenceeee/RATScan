@@ -19,6 +19,11 @@ def build_parser() -> argparse.ArgumentParser:
     scan_parser = subparsers.add_parser("scan", help="Inspect a file and print a JSON report.")
     scan_parser.add_argument("file", help="Path to the file to inspect.")
     scan_parser.add_argument("--output", "-o", help="Write the JSON report to this path.")
+    scan_parser.add_argument(
+        "--fail-on-suspicious",
+        action="store_true",
+        help="Exit with status 1 when the report contains a SUSPICIOUS verdict.",
+    )
     return parser
 
 
@@ -33,12 +38,14 @@ def main() -> int:
     rendered = json.dumps(report, indent=2)
     if args.output:
         try:
-            Path(args.output).expanduser().write_text(rendered + "\\n", encoding="utf-8")
+            Path(args.output).expanduser().write_text(rendered + "\n", encoding="utf-8")
         except OSError as exc:
             print(f"RATScan: could not write report: {exc}", file=sys.stderr)
             return 2
 
     print(rendered)
+    if args.fail_on_suspicious and report["verdict"] == "SUSPICIOUS":
+        return 1
     return 0
 
 
