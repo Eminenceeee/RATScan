@@ -25,7 +25,7 @@ RATScan is an open-source, local-first malware inspection project focused on Min
 
 ## Development
 
-Requires Python 3.11 or newer.
+Requires Python 3.11 or newer. CI tests Python 3.11, 3.12, and 3.13.
 
 ```bash
 python -m venv .venv
@@ -35,6 +35,7 @@ python -m venv .venv
 source .venv/bin/activate
 
 python -m pip install -e ".[dev]"
+ratscan --version
 ratscan scan path/to/suspicious-file.jar
 # Optional: return exit code 1 when a suspicious indicator is found
 ratscan scan path/to/suspicious-file.jar --fail-on-suspicious
