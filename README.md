@@ -36,6 +36,8 @@ source .venv/bin/activate
 
 python -m pip install -e ".[dev]"
 ratscan scan path/to/suspicious-file.jar
+# Optional: return exit code 1 when a suspicious indicator is found
+ratscan scan path/to/suspicious-file.jar --fail-on-suspicious
 ```
 
 For a source checkout without installing the CLI:
