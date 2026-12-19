@@ -42,6 +42,26 @@ def test_scans_regular_file(tmp_path) -> None:
     "member_name",
     ["../outside.txt", r"folder\..\outside.txt", "/outside.txt", "C:/outside.txt", r"\\server\share\outside.txt"],
 )
+def test_report_contains_stable_top_level_fields(tmp_path) -> None:
+    sample = tmp_path / "report-check.txt"
+    sample.write_text("report", encoding="utf-8")
+
+    report = scan_file(sample)
+
+    assert {
+        "path",
+        "name",
+        "size_bytes",
+        "sha256",
+        "format",
+        "verdict",
+        "findings",
+        "notes",
+    }.issubset(report)
+    assert isinstance(report["findings"], list)
+    assert isinstance(report["notes"], list)
+
+
 def test_flags_unsafe_archive_member_paths(tmp_path, member_name: str) -> None:
     sample = tmp_path / "sample.jar"
     with zipfile.ZipFile(sample, "w") as archive:
