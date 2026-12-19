@@ -28,15 +28,15 @@ def sha256_file(path: Path, chunk_size: int = 1024 * 1024) -> str:
 
 def identify_format(header: bytes, suffix: str) -> str:
     """Identify common formats using magic bytes where practical."""
-    if header.startswith((b"PK\\x03\\x04", b"PK\\x05\\x06")):
+    if header.startswith((b"PK\x03\x04", b"PK\x05\x06")):
         return "ZIP archive (possibly JAR)"
     if header.startswith(b"MZ"):
         return "Windows PE/DOS executable"
-    if header.startswith(b"\\x7fELF"):
+    if header.startswith(b"\x7fELF"):
         return "ELF executable"
-    if header.startswith(b"\\xca\\xfe\\xba\\xbe"):
+    if header.startswith(b"\xca\xfe\xba\xbe"):
         return "Java class file"
-    if header.startswith(b"\\x1f\\x8b"):
+    if header.startswith(b"\x1f\x8b"):
         return "GZIP compressed data"
     if header.startswith(b"#!"):
         return "Script"
@@ -49,11 +49,10 @@ def identify_format(header: bytes, suffix: str) -> str:
 
 def _is_unsafe_archive_path(name: str) -> bool:
     """Return whether a normalized ZIP member name is absolute or traverses upward."""
-    normalized = name.replace("\\\\", "/")
+    normalized = name.replace("\\", "/")
     parts = normalized.split("/")
     return (
         normalized.startswith("/")
-        or normalized.startswith("//")
         or bool(_WINDOWS_DRIVE_PATH.match(normalized))
         or any(part == ".." for part in parts)
     )
@@ -80,7 +79,7 @@ def inspect_zip(path: Path) -> dict[str, Any]:
 
             total_size = 0
             for info in infos:
-                name = info.filename.replace("\\\\", "/")
+                name = info.filename.replace("\\", "/")
                 if _is_unsafe_archive_path(name):
                     result["suspicious_paths"].append(name[:240])
 
@@ -94,7 +93,7 @@ def inspect_zip(path: Path) -> dict[str, Any]:
                 result["warnings"].append(
                     "Archive metadata exceeds configured resource limits; contents were not extracted."
                 )
-    except (zipfile.BadZipFile, OSError, RuntimeError) as exc:
+    except (zipfile.BadZipFile, OSError, RuntimeError, EOFError, ValueError, OverflowError) as exc:
         result["warnings"].append(f"Could not inspect ZIP structure: {type(exc).__name__}")
     return result
 
