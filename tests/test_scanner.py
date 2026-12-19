@@ -10,7 +10,21 @@ from ratscan.scanner import identify_format, scan_file
 
 
 def test_identifies_pe_header() -> None:
-    assert identify_format(b"MZ" + b"\\x00" * 14, ".bin") == "Windows PE/DOS executable"
+    assert identify_format(b"MZ" + b"\x00" * 14, ".bin") == "Windows PE/DOS executable"
+
+
+@pytest.mark.parametrize(
+    ("header", "suffix", "expected"),
+    [
+        (b"PK\x03\x04" + b"\x00" * 12, ".bin", "ZIP archive (possibly JAR)"),
+        (b"PK\x05\x06" + b"\x00" * 14, ".bin", "ZIP archive (possibly JAR)"),
+        (b"\x7fELF" + b"\x00" * 12, ".bin", "ELF executable"),
+        (b"\xca\xfe\xba\xbe" + b"\x00" * 12, ".bin", "Java class file"),
+        (b"\x1f\x8b" + b"\x00" * 14, ".bin", "GZIP compressed data"),
+    ],
+)
+def test_identifies_binary_magic_headers(header: bytes, suffix: str, expected: str) -> None:
+    assert identify_format(header, suffix) == expected
 
 
 def test_scans_regular_file(tmp_path) -> None:
@@ -24,7 +38,10 @@ def test_scans_regular_file(tmp_path) -> None:
     assert report["verdict"] == "INCONCLUSIVE"
 
 
-@pytest.mark.parametrize("member_name", ["../outside.txt", r"folder\\..\\outside.txt", "/outside.txt", "C:/outside.txt", r"\\\\server\\share\\outside.txt"])
+@pytest.mark.parametrize(
+    "member_name",
+    ["../outside.txt", r"folder\..\outside.txt", "/outside.txt", "C:/outside.txt", r"\\server\share\outside.txt"],
+)
 def test_flags_unsafe_archive_member_paths(tmp_path, member_name: str) -> None:
     sample = tmp_path / "sample.jar"
     with zipfile.ZipFile(sample, "w") as archive:
@@ -34,6 +51,17 @@ def test_flags_unsafe_archive_member_paths(tmp_path, member_name: str) -> None:
 
     assert report["verdict"] == "SUSPICIOUS"
     assert report["findings"][0]["id"] == "ARCHIVE_PATH_TRAVERSAL"
+
+
+def test_malformed_zip_returns_warning_instead_of_crashing(tmp_path) -> None:
+    sample = tmp_path / "malformed.jar"
+    sample.write_bytes(b"PK\x03\x04" + b"\x00" * 4)
+
+    report = scan_file(sample)
+
+    assert report["verdict"] == "INCONCLUSIVE"
+    assert report["archive"]["is_zip"] is False
+    assert report["archive"]["warnings"]
 
 
 def test_missing_file_is_reported(tmp_path) -> None:
