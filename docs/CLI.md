@@ -1,0 +1,31 @@
+# RATScan CLI
+
+RATScan's command-line interface performs a local static inspection and prints a JSON report.
+
+## Commands
+
+```bash
+ratscan --version
+ratscan scan path/to/file.jar
+ratscan scan path/to/file.jar --output report.json
+ratscan scan path/to/file.jar --fail-on-suspicious
+```
+
+- `--version` prints the installed package version.
+- `scan FILE` prints the report to standard output.
+- `--output PATH` writes the same JSON report to a file. The parent directory must already exist.
+- `--fail-on-suspicious` changes the exit status to `1` when the report verdict is `SUSPICIOUS`; without this option, a completed scan exits successfully even when it reports findings.
+
+## Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| `0` | Scan completed, or version information was printed. |
+| `1` | Scan completed and the verdict was `SUSPICIOUS`, with `--fail-on-suspicious` enabled. |
+| `2` | Input validation, scan, or report-output error. |
+
+An `INCONCLUSIVE` result is not proof that a file is safe. RATScan is an early-development static inspection tool, not a replacement for antivirus or sandboxing.
+
+## Automation
+
+Use `--fail-on-suspicious` when a script should stop on a detected suspicious indicator. Always preserve the JSON report as an artifact for review, and do not automatically delete or quarantine files based only on the current early-development verdict.
