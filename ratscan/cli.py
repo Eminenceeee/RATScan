@@ -7,6 +7,7 @@ import json
 import sys
 from pathlib import Path
 
+from ratscan import __version__
 from ratscan.scanner import scan_file
 
 
@@ -15,6 +16,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="ratscan",
         description="Perform a safety-first static inspection of a file. Files are never executed.",
     )
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     subparsers = parser.add_subparsers(dest="command", required=True)
     scan_parser = subparsers.add_parser("scan", help="Inspect a file and print a JSON report.")
     scan_parser.add_argument("file", help="Path to the file to inspect.")
