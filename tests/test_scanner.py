@@ -171,6 +171,7 @@ def test_cli_writes_json_report(tmp_path, monkeypatch, capsys) -> None:
 
     assert main() == 0
     assert json.loads(output.read_text(encoding="utf-8"))["name"] == "sample.txt"
+    assert output.read_bytes().endswith(b"\n")
     assert '"verdict": "INCONCLUSIVE"' in capsys.readouterr().out
 
 
