@@ -32,8 +32,10 @@ endpoint protection, or cautious handling of untrusted files.
 ## Regression tests
 
 The scanner tests include parent-directory traversal, Windows-style traversal,
-absolute POSIX paths, drive-prefixed paths, UNC-like paths, missing inputs,
-directory inputs, and CLI report-write failures.
+absolute POSIX paths, drive-prefixed paths, UNC-like paths, malformed archives,
+entry-count limits, per-member size limits, aggregate size limits, missing
+inputs, directory inputs, and CLI report-write failures. CI runs these tests
+and Ruff on Python 3.11, 3.12, and 3.13.
 
 When adding archive checks:
 
