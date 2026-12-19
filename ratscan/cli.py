@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from pathlib import Path
 
 from ratscan.scanner import scan_file
 
@@ -31,8 +32,12 @@ def main() -> int:
 
     rendered = json.dumps(report, indent=2)
     if args.output:
-        with open(args.output, "w", encoding="utf-8") as handle:
-            handle.write(rendered + "\n")
+        try:
+            Path(args.output).expanduser().write_text(rendered + "\\n", encoding="utf-8")
+        except OSError as exc:
+            print(f"RATScan: could not write report: {exc}", file=sys.stderr)
+            return 2
+
     print(rendered)
     return 0
 
