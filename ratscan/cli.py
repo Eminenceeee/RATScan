@@ -24,6 +24,11 @@ def build_parser() -> argparse.ArgumentParser:
     scan_parser.add_argument("file", help="Path to the file to inspect.")
     scan_parser.add_argument("--output", "-o", help="Write the JSON report to this path.")
     scan_parser.add_argument(
+        "--quiet",
+        action="store_true",
+        help="Suppress standard output after successfully writing a report file.",
+    )
+    scan_parser.add_argument(
         "--max-files",
         type=int,
         default=1000,
@@ -72,6 +77,10 @@ def main() -> int:
         return 2
 
     rendered = json.dumps(reports[0] if len(reports) == 1 and not target.is_dir() else reports, indent=2)
+    if args.quiet and not args.output:
+        print("RATScan: --quiet requires --output", file=sys.stderr)
+        return 2
+
     if args.output:
         output_path = Path(args.output).expanduser()
         try:
@@ -106,7 +115,8 @@ def main() -> int:
             print(f"RATScan: could not write report: {exc}", file=sys.stderr)
             return 2
 
-    print(rendered)
+    if not args.quiet:
+        print(rendered)
     if args.fail_on_suspicious and suspicious:
         return 1
     return 0
