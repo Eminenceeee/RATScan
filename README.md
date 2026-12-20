@@ -44,6 +44,8 @@ ratscan scan path/to/suspicious-file.jar --fail-on-suspicious
 ratscan scan path/to/mods --recursive --output scan-report.json
 # Skip common cache and archive folders
 ratscan scan path/to/mods --recursive --exclude 'cache/*' --exclude '*.bak'
+# Strict automation: return nonzero for inconclusive results
+ratscan scan path/to/mods --recursive --fail-on-inconclusive
 ```
 
 For a source checkout without installing the CLI:
