@@ -15,6 +15,9 @@ launch, load, or execute archive members.
 - Backslashes are normalized to forward slashes before path checks, so
   Windows-style traversal and UNC-like paths are not silently treated as
   ordinary relative paths.
+- Duplicate member paths after separator normalization are reported as a
+  medium-severity suspicious indicator because archive consumers may resolve
+  colliding names differently.
 
 ## Important limitations
 
@@ -33,8 +36,8 @@ endpoint protection, or cautious handling of untrusted files.
 
 The scanner tests include parent-directory traversal, Windows-style traversal,
 absolute POSIX paths, drive-prefixed paths, UNC-like paths, malformed archives,
-entry-count limits, per-member size limits, aggregate size limits, missing
-inputs, directory inputs, and CLI report-write failures. CI runs these tests
+entry-count limits, per-member size limits, aggregate size limits, duplicate
+member paths, missing inputs, directory inputs, and CLI report-write failures. CI runs these tests
 and Ruff on Python 3.11, 3.12, and 3.13.
 
 When adding archive checks:
