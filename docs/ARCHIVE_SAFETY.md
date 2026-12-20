@@ -18,6 +18,8 @@ launch, load, or execute archive members.
 - Duplicate member paths after separator normalization are reported as a
   medium-severity suspicious indicator because archive consumers may resolve
   colliding names differently.
+- Unix symbolic-link entries are identified from ZIP external attributes and
+  reported because extractors may follow or materialize links differently.
 
 ## Important limitations
 
@@ -37,7 +39,8 @@ endpoint protection, or cautious handling of untrusted files.
 The scanner tests include parent-directory traversal, Windows-style traversal,
 absolute POSIX paths, drive-prefixed paths, UNC-like paths, malformed archives,
 entry-count limits, per-member size limits, aggregate size limits, duplicate
-member paths, missing inputs, directory inputs, and CLI report-write failures. CI runs these tests
+member paths, symbolic-link entries, missing inputs, directory inputs, and
+CLI report-write failures. CI runs these tests
 and Ruff on Python 3.11, 3.12, and 3.13.
 
 When adding archive checks:
