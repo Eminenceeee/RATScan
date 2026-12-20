@@ -440,3 +440,15 @@ def test_scan_file_rejects_symbolic_link_input(tmp_path) -> None:
 
     with pytest.raises(ValueError, match="Not a regular file"):
         scan_file(linked)
+
+
+def test_flags_case_insensitive_archive_path_collisions(tmp_path) -> None:
+    sample = tmp_path / "case-collision.jar"
+    with zipfile.ZipFile(sample, "w") as archive:
+        archive.writestr("Config/settings.json", "first")
+        archive.writestr("config/SETTINGS.JSON", "second")
+
+    report = scan_file(sample)
+
+    assert report["verdict"] == "SUSPICIOUS"
+    assert report["archive"]["duplicate_paths"] == ["config/SETTINGS.JSON"]
