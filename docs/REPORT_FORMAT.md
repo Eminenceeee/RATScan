@@ -7,8 +7,6 @@ RATScan emits one JSON object per scanned file. The report is intended for human
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `report_version` | string | Version of the JSON report contract; currently `1.0`. |
-| Field | Type | Meaning |
-| --- | --- | --- |
 | `path` | string | Resolved path of the scanned file. |
 | `name` | string | Basename of the scanned file. |
 | `size_bytes` | integer | File size reported by the filesystem. |
