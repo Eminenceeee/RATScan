@@ -20,6 +20,9 @@ launch, load, or execute archive members.
   colliding names differently.
 - Unix symbolic-link entries are identified from ZIP external attributes and
   reported because extractors may follow or materialize links differently.
+- Encrypted members are listed with a warning. Their contents cannot be
+  inspected without a password, so the overall verdict remains inconclusive
+  unless another suspicious indicator is present.
 
 ## Important limitations
 
@@ -39,7 +42,8 @@ endpoint protection, or cautious handling of untrusted files.
 The scanner tests include parent-directory traversal, Windows-style traversal,
 absolute POSIX paths, drive-prefixed paths, UNC-like paths, malformed archives,
 entry-count limits, per-member size limits, aggregate size limits, duplicate
-member paths, symbolic-link entries, missing inputs, directory inputs, and
+member paths, symbolic-link entries, encrypted-member limitations, missing
+inputs, directory inputs, and
 CLI report-write failures. CI runs these tests
 and Ruff on Python 3.11, 3.12, and 3.13.
 
