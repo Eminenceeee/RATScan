@@ -20,7 +20,7 @@ MAX_ARCHIVE_ENTRIES = 5_000
 MAX_MEMBER_UNCOMPRESSED = 100 * 1024 * 1024
 MAX_TOTAL_UNCOMPRESSED = 500 * 1024 * 1024
 _WINDOWS_DRIVE_PATH = re.compile(r"^[a-zA-Z]:")
-_WINDOWS_RESERVED_NAME = re.compile(r"^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\\..*)?$", re.IGNORECASE)
+_WINDOWS_RESERVED_NAME = re.compile(r"^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?$", re.IGNORECASE)
 
 
 def sha256_file(path: Path, chunk_size: int = 1024 * 1024) -> str:
