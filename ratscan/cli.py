@@ -24,6 +24,13 @@ def build_parser() -> argparse.ArgumentParser:
     scan_parser.add_argument("file", help="Path to the file to inspect.")
     scan_parser.add_argument("--output", "-o", help="Write the JSON report to this path.")
     scan_parser.add_argument(
+        "--exclude",
+        action="append",
+        default=[],
+        metavar="GLOB",
+        help="Exclude matching directory-relative paths or basenames; may be repeated.",
+    )
+    scan_parser.add_argument(
         "--recursive",
         action="store_true",
         help="Recursively scan a directory, without following symbolic links.",
@@ -41,7 +48,11 @@ def main() -> int:
     try:
         target = Path(args.file).expanduser()
         if target.is_dir():
-            reports = scan_directory(target, recursive=args.recursive)
+            reports = scan_directory(
+                target,
+                recursive=args.recursive,
+                exclude_patterns=args.exclude,
+            )
             suspicious = any(report["verdict"] == "SUSPICIOUS" for report in reports)
         else:
             if args.recursive:
