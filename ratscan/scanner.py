@@ -23,15 +23,19 @@ _WINDOWS_DRIVE_PATH = re.compile(r"^[a-zA-Z]:")
 _WINDOWS_RESERVED_NAME = re.compile(r"^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?$", re.IGNORECASE)
 
 
-def sha256_file(path: Path, chunk_size: int = 1024 * 1024) -> str:
+def _sha256_handle(handle: Any, chunk_size: int = 1024 * 1024) -> str:
     if not isinstance(chunk_size, int) or isinstance(chunk_size, bool) or chunk_size <= 0:
         raise ValueError("chunk_size must be a positive integer")
 
     digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(chunk_size), b""):
-            digest.update(chunk)
+    for chunk in iter(lambda: handle.read(chunk_size), b""):
+        digest.update(chunk)
     return digest.hexdigest()
+
+
+def sha256_file(path: Path, chunk_size: int = 1024 * 1024) -> str:
+    with path.open("rb") as handle:
+        return _sha256_handle(handle, chunk_size)
 
 
 def identify_format(header: bytes, suffix: str) -> str:
@@ -142,16 +146,24 @@ def scan_file(file_path: str | os.PathLike[str]) -> dict[str, Any]:
     if not path.is_file():
         raise ValueError(f"Not a regular file: {path}")
 
-    stat = path.stat()
     with path.open("rb") as handle:
+        initial_stat = os.fstat(handle.fileno())
         header = handle.read(16)
+        handle.seek(0)
+        digest = _sha256_handle(handle)
+        final_stat = os.fstat(handle.fileno())
+
+    snapshot_before = (initial_stat.st_size, initial_stat.st_mtime_ns, initial_stat.st_ctime_ns)
+    snapshot_after = (final_stat.st_size, final_stat.st_mtime_ns, final_stat.st_ctime_ns)
+    if snapshot_before != snapshot_after:
+        raise OSError(f"File changed while it was being scanned: {path}")
 
     report: dict[str, Any] = {
         "report_version": REPORT_SCHEMA_VERSION,
         "path": str(path.resolve()),
         "name": path.name,
-        "size_bytes": stat.st_size,
-        "sha256": sha256_file(path),
+        "size_bytes": initial_stat.st_size,
+        "sha256": digest,
         "format": identify_format(header, path.suffix),
         "verdict": "INCONCLUSIVE",
         "findings": [],
