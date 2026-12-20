@@ -606,3 +606,24 @@ def test_cli_quiet_mode_requires_output_file(monkeypatch, capsys) -> None:
 
     assert main() == 2
     assert "--quiet requires --output" in capsys.readouterr().err
+
+
+def test_cli_fail_on_inconclusive_returns_one(tmp_path, monkeypatch, capsys) -> None:
+    sample = tmp_path / "unknown.bin"
+    sample.write_bytes(b"plain data")
+    monkeypatch.setattr(
+        "sys.argv",
+        ["ratscan", "scan", str(sample), "--fail-on-inconclusive"],
+    )
+
+    assert main() == 1
+    assert json.loads(capsys.readouterr().out)["verdict"] == "INCONCLUSIVE"
+
+
+def test_cli_fail_on_inconclusive_treats_empty_directory_as_failure(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(
+        "sys.argv",
+        ["ratscan", "scan", str(tmp_path), "--fail-on-inconclusive"],
+    )
+
+    assert main() == 1
