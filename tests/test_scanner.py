@@ -470,3 +470,31 @@ def test_flags_extreme_archive_compression_ratio(tmp_path) -> None:
     assert report["archive"]["high_compression_ratio_members"] == ["assets/repetitive.txt"]
     finding = next(item for item in report["findings"] if item["id"] == "ARCHIVE_HIGH_COMPRESSION_RATIO")
     assert finding["severity"] == "MEDIUM"
+
+
+def test_scan_file_rejects_file_changed_during_hashing(tmp_path, monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    from ratscan import scanner
+
+    sample = tmp_path / "changing.txt"
+    sample.write_text("original", encoding="utf-8")
+    original_fstat = scanner.os.fstat
+    calls = 0
+
+    def changing_fstat(fd):
+        nonlocal calls
+        calls += 1
+        result = original_fstat(fd)
+        if calls == 1:
+            return result
+        return SimpleNamespace(
+            st_size=result.st_size + 1,
+            st_mtime_ns=result.st_mtime_ns,
+            st_ctime_ns=result.st_ctime_ns,
+        )
+
+    monkeypatch.setattr(scanner.os, "fstat", changing_fstat)
+
+    with pytest.raises(OSError, match="File changed while it was being scanned"):
+        scan_file(sample)
