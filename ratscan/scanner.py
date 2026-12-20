@@ -15,6 +15,7 @@ from typing import Any
 
 REPORT_SCHEMA_VERSION = "1.0"
 
+MAX_DIRECTORY_FILES = 1_000
 MAX_ARCHIVE_ENTRIES = 5_000
 MAX_MEMBER_UNCOMPRESSED = 100 * 1024 * 1024
 MAX_TOTAL_UNCOMPRESSED = 500 * 1024 * 1024
@@ -187,3 +188,36 @@ def scan_file(file_path: str | os.PathLike[str]) -> dict[str, Any]:
                 report["verdict"] = "SUSPICIOUS"
 
     return report
+
+
+def scan_directory(directory: str | os.PathLike[str], recursive: bool = False) -> list[dict[str, Any]]:
+    """Scan regular files in a directory without following symbolic links."""
+    root = Path(directory).expanduser()
+    if root.is_symlink():
+        raise ValueError(f"Not a regular directory: {root}")
+    if not root.exists():
+        raise FileNotFoundError(root)
+    if not root.is_dir():
+        raise ValueError(f"Not a directory: {root}")
+
+    candidates: list[Path] = []
+    if recursive:
+        for current, directories, filenames in os.walk(root, followlinks=False):
+            current_path = Path(current)
+            directories[:] = sorted(
+                name for name in directories if not (current_path / name).is_symlink()
+            )
+            candidates.extend(current_path / name for name in filenames)
+    else:
+        candidates.extend(root.iterdir())
+
+    files = sorted(
+        (candidate for candidate in candidates if not candidate.is_symlink() and candidate.is_file()),
+        key=lambda candidate: candidate.as_posix().casefold(),
+    )
+    if len(files) > MAX_DIRECTORY_FILES:
+        raise ValueError(
+            f"Directory contains more than the configured limit of {MAX_DIRECTORY_FILES} files"
+        )
+
+    return [scan_file(file_path) for file_path in files]
