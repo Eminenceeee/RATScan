@@ -42,6 +42,8 @@ ratscan scan path/to/suspicious-file.jar
 ratscan scan path/to/suspicious-file.jar --fail-on-suspicious
 # Scan a Minecraft mods folder and its subfolders
 ratscan scan path/to/mods --recursive --output scan-report.json
+# Skip common cache and archive folders
+ratscan scan path/to/mods --recursive --exclude 'cache/*' --exclude '*.bak'
 ```
 
 For a source checkout without installing the CLI:
