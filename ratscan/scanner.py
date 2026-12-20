@@ -67,6 +67,7 @@ def inspect_zip(path: Path) -> dict[str, Any]:
         "is_zip": False,
         "entries": 0,
         "suspicious_paths": [],
+        "duplicate_paths": [],
         "resource_limit_exceeded": False,
         "warnings": [],
     }
@@ -81,8 +82,13 @@ def inspect_zip(path: Path) -> dict[str, Any]:
                 infos = infos[:MAX_ARCHIVE_ENTRIES]
 
             total_size = 0
+            seen_paths: set[str] = set()
             for info in infos:
                 name = info.filename.replace("\\", "/")
+                if name in seen_paths:
+                    result["duplicate_paths"].append(name[:240])
+                else:
+                    seen_paths.add(name)
                 if _is_unsafe_archive_path(name):
                     result["suspicious_paths"].append(name[:240])
 
@@ -137,6 +143,14 @@ def scan_file(file_path: str | os.PathLike[str]) -> dict[str, Any]:
                 "severity": "HIGH",
                 "description": "Archive contains member paths with absolute or parent-directory traversal components.",
                 "evidence": archive_result["suspicious_paths"][:20],
+            })
+            report["verdict"] = "SUSPICIOUS"
+        if archive_result["duplicate_paths"]:
+            report["findings"].append({
+                "id": "ARCHIVE_DUPLICATE_PATH",
+                "severity": "MEDIUM",
+                "description": "Archive contains duplicate member paths after separator normalization.",
+                "evidence": archive_result["duplicate_paths"][:20],
             })
             report["verdict"] = "SUSPICIOUS"
         if archive_result["resource_limit_exceeded"]:
