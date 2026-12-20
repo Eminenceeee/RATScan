@@ -129,6 +129,8 @@ def inspect_zip(path: Path) -> dict[str, Any]:
 def scan_file(file_path: str | os.PathLike[str]) -> dict[str, Any]:
     """Return factual metadata for a file; no file content is executed."""
     path = Path(file_path).expanduser()
+    if path.is_symlink():
+        raise ValueError(f"Not a regular file: {path}")
     if not path.exists():
         raise FileNotFoundError(path)
     if not path.is_file():
