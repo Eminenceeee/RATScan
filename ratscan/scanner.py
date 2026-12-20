@@ -227,8 +227,11 @@ def scan_directory(
     directory: str | os.PathLike[str],
     recursive: bool = False,
     exclude_patterns: list[str] | None = None,
+    max_files: int = MAX_DIRECTORY_FILES,
 ) -> list[dict[str, Any]]:
     """Scan regular files in a directory without following symbolic links."""
+    if not isinstance(max_files, int) or isinstance(max_files, bool) or not 1 <= max_files <= MAX_DIRECTORY_FILES:
+        raise ValueError(f"max_files must be between 1 and {MAX_DIRECTORY_FILES}")
     root = Path(directory).expanduser()
     if root.is_symlink():
         raise ValueError(f"Not a regular directory: {root}")
@@ -253,9 +256,9 @@ def scan_directory(
         ):
             return
         files.append(candidate)
-        if len(files) > MAX_DIRECTORY_FILES:
+        if len(files) > max_files:
             raise ValueError(
-                f"Directory contains more than the configured limit of {MAX_DIRECTORY_FILES} files"
+                f"Directory contains more than the configured limit of {max_files} files"
             )
 
     if recursive:
