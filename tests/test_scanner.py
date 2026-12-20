@@ -96,7 +96,7 @@ def test_report_contains_stable_top_level_fields(tmp_path) -> None:
 
 @pytest.mark.parametrize(
     "member_name",
-    ["../outside.txt", r"folder\..\outside.txt", "/outside.txt", "C:/outside.txt", r"\\server\share\outside.txt", "folder/payload.txt:stream", "file.txt:Zone.Identifier", "CON", "folder/NUL.txt", "COM1.log"],
+    ["../outside.txt", r"folder\..\outside.txt", "/outside.txt", "C:/outside.txt", r"\\server\share\outside.txt", "folder/payload.txt:stream", "file.txt:Zone.Identifier", "CON", "folder/NUL.txt", "COM1.log", "trailing-dot.", "trailing-space ", "folder /payload.txt"],
 )
 def test_flags_unsafe_archive_member_paths(tmp_path, member_name: str) -> None:
     sample = tmp_path / "sample.jar"
