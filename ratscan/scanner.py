@@ -72,6 +72,7 @@ def inspect_zip(path: Path) -> dict[str, Any]:
         "suspicious_paths": [],
         "duplicate_paths": [],
         "symlink_entries": [],
+        "encrypted_members": [],
         "resource_limit_exceeded": False,
         "warnings": [],
     }
@@ -98,6 +99,8 @@ def inspect_zip(path: Path) -> dict[str, Any]:
                 unix_mode = info.external_attr >> 16
                 if info.create_system == 3 and stat.S_ISLNK(unix_mode):
                     result["symlink_entries"].append(name[:240])
+                if info.flag_bits & 0x1:
+                    result["encrypted_members"].append(name[:240])
 
                 if info.file_size > MAX_MEMBER_UNCOMPRESSED:
                     result["resource_limit_exceeded"] = True
@@ -105,6 +108,10 @@ def inspect_zip(path: Path) -> dict[str, Any]:
 
             if total_size > MAX_TOTAL_UNCOMPRESSED:
                 result["resource_limit_exceeded"] = True
+            if result["encrypted_members"]:
+                result["warnings"].append(
+                    "Archive contains encrypted members; their contents cannot be inspected without a password."
+                )
             if result["resource_limit_exceeded"]:
                 result["warnings"].append(
                     "Archive metadata exceeds configured resource limits; contents were not extracted."
