@@ -391,3 +391,12 @@ def test_normal_archive_paths_remain_inconclusive(tmp_path) -> None:
     assert report["archive"]["suspicious_paths"] == []
     assert report["archive"]["duplicate_paths"] == []
     assert report["archive"]["symlink_entries"] == []
+
+
+def test_scan_directory_breaks_casefold_sort_ties_deterministically(tmp_path) -> None:
+    (tmp_path / "a.txt").write_text("lower", encoding="utf-8")
+    (tmp_path / "A.txt").write_text("upper", encoding="utf-8")
+
+    reports = scan_directory(tmp_path)
+
+    assert [report["name"] for report in reports] == ["A.txt", "a.txt"]
