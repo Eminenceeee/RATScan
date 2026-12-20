@@ -217,7 +217,7 @@ def scan_directory(directory: str | os.PathLike[str], recursive: bool = False) -
 
     files = sorted(
         (candidate for candidate in candidates if not candidate.is_symlink() and candidate.is_file()),
-        key=lambda candidate: candidate.as_posix().casefold(),
+        key=lambda candidate: (candidate.as_posix().casefold(), candidate.as_posix()),
     )
     if len(files) > MAX_DIRECTORY_FILES:
         raise ValueError(
