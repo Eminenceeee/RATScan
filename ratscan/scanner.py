@@ -209,24 +209,29 @@ def scan_directory(directory: str | os.PathLike[str], recursive: bool = False) -
     if not root.is_dir():
         raise ValueError(f"Not a directory: {root}")
 
-    candidates: list[Path] = []
+    files: list[Path] = []
+
+    def add_regular_file(candidate: Path) -> None:
+        if candidate.is_symlink() or not candidate.is_file():
+            return
+        files.append(candidate)
+        if len(files) > MAX_DIRECTORY_FILES:
+            raise ValueError(
+                f"Directory contains more than the configured limit of {MAX_DIRECTORY_FILES} files"
+            )
+
     if recursive:
         for current, directories, filenames in os.walk(root, followlinks=False):
             current_path = Path(current)
             directories[:] = sorted(
                 name for name in directories if not (current_path / name).is_symlink()
             )
-            candidates.extend(current_path / name for name in filenames)
+            for name in filenames:
+                add_regular_file(current_path / name)
     else:
-        candidates.extend(root.iterdir())
+        for candidate in root.iterdir():
+            add_regular_file(candidate)
 
-    files = sorted(
-        (candidate for candidate in candidates if not candidate.is_symlink() and candidate.is_file()),
-        key=lambda candidate: (candidate.as_posix().casefold(), candidate.as_posix()),
-    )
-    if len(files) > MAX_DIRECTORY_FILES:
-        raise ValueError(
-            f"Directory contains more than the configured limit of {MAX_DIRECTORY_FILES} files"
-        )
+    files.sort(key=lambda candidate: (candidate.as_posix().casefold(), candidate.as_posix()))
 
     return [scan_file(file_path) for file_path in files]
