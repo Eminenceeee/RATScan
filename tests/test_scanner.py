@@ -627,3 +627,14 @@ def test_cli_fail_on_inconclusive_treats_empty_directory_as_failure(tmp_path, mo
     )
 
     assert main() == 1
+
+
+def test_small_high_ratio_archive_member_is_not_flagged_by_size_threshold(tmp_path) -> None:
+    sample = tmp_path / "small-high-ratio.jar"
+    with zipfile.ZipFile(sample, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("assets/small.txt", "A" * (1024 * 1024))
+
+    report = scan_file(sample)
+
+    assert report["verdict"] == "INCONCLUSIVE"
+    assert report["archive"]["high_compression_ratio_members"] == []
