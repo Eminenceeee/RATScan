@@ -9,10 +9,12 @@ ratscan --version
 ratscan scan path/to/file.jar
 ratscan scan path/to/file.jar --output report.json
 ratscan scan path/to/file.jar --fail-on-suspicious
+ratscan scan path/to/mods --recursive --output report.json
 ```
 
 - `--version` prints the installed package version.
-- `scan FILE` prints the report to standard output.
+- `scan FILE` prints one report to standard output. Passing a directory scans its immediate regular files and emits a JSON array.
+- `--recursive` includes nested directories. Symbolic links are not followed, and a directory scan is limited to 1,000 regular files.
 - `--output PATH` writes the same JSON report to a file. The parent directory must already exist.
 - `--fail-on-suspicious` changes the exit status to `1` when the report verdict is `SUSPICIOUS`; without this option, a completed scan exits successfully even when it reports findings.
 
