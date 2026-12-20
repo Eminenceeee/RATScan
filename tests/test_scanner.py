@@ -584,3 +584,25 @@ def test_scan_directory_supports_a_lower_caller_file_limit(tmp_path) -> None:
 def test_scan_directory_rejects_invalid_file_limits(tmp_path, limit) -> None:
     with pytest.raises(ValueError, match="max_files must be between"):
         scan_directory(tmp_path, max_files=limit)
+
+
+def test_cli_quiet_mode_writes_report_without_stdout(tmp_path, monkeypatch, capsys) -> None:
+    sample = tmp_path / "sample.txt"
+    sample.write_text("quiet scan", encoding="utf-8")
+    output = tmp_path / "report.json"
+    monkeypatch.setattr(
+        "sys.argv",
+        ["ratscan", "scan", str(sample), "--output", str(output), "--quiet"],
+    )
+
+    assert main() == 0
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert json.loads(output.read_text(encoding="utf-8"))["name"] == "sample.txt"
+
+
+def test_cli_quiet_mode_requires_output_file(monkeypatch, capsys) -> None:
+    monkeypatch.setattr("sys.argv", ["ratscan", "scan", "sample.txt", "--quiet"])
+
+    assert main() == 2
+    assert "--quiet requires --output" in capsys.readouterr().err
