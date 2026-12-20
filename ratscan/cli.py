@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
+import tempfile
 from pathlib import Path
 
 from ratscan import __version__
@@ -53,9 +55,32 @@ def main() -> int:
 
     rendered = json.dumps(reports[0] if len(reports) == 1 and not target.is_dir() else reports, indent=2)
     if args.output:
+        output_path = Path(args.output).expanduser()
         try:
-            Path(args.output).expanduser().write_text(rendered + "\n", encoding="utf-8")
-        except OSError as exc:
+            if output_path.is_symlink():
+                raise ValueError("report output path must not be a symbolic link")
+            resolved_output = output_path.resolve()
+            if any(Path(report["path"]).resolve() == resolved_output for report in reports):
+                raise ValueError("report output path must not overwrite a scanned input file")
+            temporary_path: Path | None = None
+            try:
+                with tempfile.NamedTemporaryFile(
+                    mode="w",
+                    encoding="utf-8",
+                    dir=output_path.parent,
+                    prefix=".ratscan-",
+                    suffix=".tmp",
+                    delete=False,
+                ) as handle:
+                    temporary_path = Path(handle.name)
+                    handle.write(rendered + "\n")
+                    handle.flush()
+                    os.fsync(handle.fileno())
+                os.replace(temporary_path, output_path)
+            finally:
+                if temporary_path is not None and temporary_path.exists():
+                    temporary_path.unlink()
+        except (OSError, ValueError) as exc:
             print(f"RATScan: could not write report: {exc}", file=sys.stderr)
             return 2
 
