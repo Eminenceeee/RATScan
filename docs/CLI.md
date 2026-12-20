@@ -13,6 +13,7 @@ ratscan scan path/to/mods --recursive --output report.json
 ratscan scan path/to/mods --recursive --exclude '*.jar' --exclude 'cache/*'
 ratscan scan path/to/mods --recursive --max-files 250
 ratscan scan path/to/mods --recursive --output report.json --quiet
+ratscan scan path/to/mods --recursive --fail-on-inconclusive
 ```
 
 - `--version` prints the installed package version.
@@ -22,7 +23,8 @@ ratscan scan path/to/mods --recursive --output report.json --quiet
 - `--max-files N` lowers the directory scan limit for a particular run; values must be between 1 and 1,000.
 - `--quiet` suppresses standard output after a report file is successfully written; it requires `--output`.
 - `--output PATH` atomically writes the same JSON report to a file. The parent directory must already exist; symbolic-link destinations and paths that would overwrite a scanned input are rejected.
-- `--fail-on-suspicious` changes the exit status to `1` when the report verdict is `SUSPICIOUS`; without this option, a completed scan exits successfully even when it reports findings.
+- `--fail-on-suspicious` changes the exit status to `1` when any report verdict is `SUSPICIOUS`.
+- `--fail-on-inconclusive` changes the exit status to `1` when any report is `INCONCLUSIVE` or a directory scan finds no files.
 
 ## Exit codes
 
