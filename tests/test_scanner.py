@@ -457,3 +457,16 @@ def test_flags_case_insensitive_archive_path_collisions(tmp_path) -> None:
 
     assert report["verdict"] == "SUSPICIOUS"
     assert report["archive"]["duplicate_paths"] == ["config/SETTINGS.JSON"]
+
+
+def test_flags_extreme_archive_compression_ratio(tmp_path) -> None:
+    sample = tmp_path / "high-ratio.jar"
+    with zipfile.ZipFile(sample, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("assets/repetitive.txt", "A" * (10 * 1024 * 1024))
+
+    report = scan_file(sample)
+
+    assert report["verdict"] == "SUSPICIOUS"
+    assert report["archive"]["high_compression_ratio_members"] == ["assets/repetitive.txt"]
+    finding = next(item for item in report["findings"] if item["id"] == "ARCHIVE_HIGH_COMPRESSION_RATIO")
+    assert finding["severity"] == "MEDIUM"
