@@ -334,3 +334,17 @@ def test_cli_scans_directory_and_emits_report_array(tmp_path, monkeypatch, capsy
     reports = json.loads(capsys.readouterr().out)
     assert isinstance(reports, list)
     assert [report["name"] for report in reports] == ["example.jar"]
+
+
+def test_scan_directory_does_not_follow_file_symlinks(tmp_path) -> None:
+    original = tmp_path / "original.txt"
+    original.write_text("content", encoding="utf-8")
+    linked = tmp_path / "linked.txt"
+    try:
+        linked.symlink_to(original)
+    except OSError:
+        pytest.skip("symbolic links are unavailable on this platform")
+
+    reports = scan_directory(tmp_path)
+
+    assert [report["name"] for report in reports] == ["original.txt"]
