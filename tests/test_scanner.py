@@ -38,10 +38,6 @@ def test_scans_regular_file(tmp_path) -> None:
     assert report["verdict"] == "INCONCLUSIVE"
 
 
-@pytest.mark.parametrize(
-    "member_name",
-    ["../outside.txt", r"folder\..\outside.txt", "/outside.txt", "C:/outside.txt", r"\\server\share\outside.txt"],
-)
 def test_sha256_file_matches_empty_file_digest(tmp_path) -> None:
     import hashlib
 
@@ -96,6 +92,10 @@ def test_report_contains_stable_top_level_fields(tmp_path) -> None:
     assert isinstance(report["notes"], list)
 
 
+@pytest.mark.parametrize(
+    "member_name",
+    ["../outside.txt", r"folder\..\outside.txt", "/outside.txt", "C:/outside.txt", r"\\server\share\outside.txt"],
+)
 def test_flags_unsafe_archive_member_paths(tmp_path, member_name: str) -> None:
     sample = tmp_path / "sample.jar"
     with zipfile.ZipFile(sample, "w") as archive:
