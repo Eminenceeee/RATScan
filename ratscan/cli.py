@@ -60,8 +60,12 @@ def main() -> int:
             if output_path.is_symlink():
                 raise ValueError("report output path must not be a symbolic link")
             resolved_output = output_path.resolve()
-            if any(Path(report["path"]).resolve() == resolved_output for report in reports):
-                raise ValueError("report output path must not overwrite a scanned input file")
+            for report in reports:
+                input_path = Path(report["path"])
+                if input_path.resolve() == resolved_output:
+                    raise ValueError("report output path must not overwrite a scanned input file")
+                if output_path.exists() and os.path.samefile(output_path, input_path):
+                    raise ValueError("report output path must not overwrite a scanned input file")
             temporary_path: Path | None = None
             try:
                 with tempfile.NamedTemporaryFile(
