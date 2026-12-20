@@ -498,3 +498,30 @@ def test_scan_file_rejects_file_changed_during_hashing(tmp_path, monkeypatch) ->
 
     with pytest.raises(OSError, match="File changed while it was being scanned"):
         scan_file(sample)
+
+
+def test_cli_refuses_report_output_that_overwrites_input(tmp_path, monkeypatch, capsys) -> None:
+    sample = tmp_path / "sample.txt"
+    sample.write_text("keep this content", encoding="utf-8")
+    monkeypatch.setattr("sys.argv", ["ratscan", "scan", str(sample), "--output", str(sample)])
+
+    assert main() == 2
+    assert "must not overwrite a scanned input file" in capsys.readouterr().err
+    assert sample.read_text(encoding="utf-8") == "keep this content"
+
+
+def test_cli_refuses_symbolic_link_report_output(tmp_path, monkeypatch, capsys) -> None:
+    target = tmp_path / "target.txt"
+    target.write_text("keep this content", encoding="utf-8")
+    linked_output = tmp_path / "report.json"
+    try:
+        linked_output.symlink_to(target)
+    except OSError:
+        pytest.skip("symbolic links are unavailable on this platform")
+    sample = tmp_path / "sample.txt"
+    sample.write_text("scan me", encoding="utf-8")
+    monkeypatch.setattr("sys.argv", ["ratscan", "scan", str(sample), "--output", str(linked_output)])
+
+    assert main() == 2
+    assert "must not be a symbolic link" in capsys.readouterr().err
+    assert target.read_text(encoding="utf-8") == "keep this content"
