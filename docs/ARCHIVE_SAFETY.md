@@ -16,8 +16,9 @@ launch, load, or execute archive members.
 - Backslashes are normalized to forward slashes before path checks, so
   Windows-style traversal and UNC-like paths are not silently treated as
   ordinary relative paths.
-- Duplicate member paths after separator normalization are reported as a
-  medium-severity suspicious indicator because archive consumers may resolve
+- Duplicate member paths are compared after separator normalization and
+  Windows-style case/trailing-dot normalization, then reported as a
+  medium-severity suspicious indicator because extractors may resolve
   colliding names differently.
 - Unix symbolic-link entries are identified from ZIP external attributes and
   reported because extractors may follow or materialize links differently.
