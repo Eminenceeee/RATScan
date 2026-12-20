@@ -409,3 +409,21 @@ def test_cli_rejects_recursive_flag_for_regular_file(tmp_path, monkeypatch, caps
 
     assert main() == 2
     assert "--recursive requires a directory" in capsys.readouterr().err
+
+
+def test_cli_directory_output_and_fail_on_suspicious(tmp_path, monkeypatch) -> None:
+    mods = tmp_path / "mods"
+    mods.mkdir()
+    unsafe = mods / "unsafe.jar"
+    with zipfile.ZipFile(unsafe, "w") as archive:
+        archive.writestr("../outside.txt", "not extracted")
+    output = tmp_path / "directory-report.json"
+    monkeypatch.setattr(
+        "sys.argv",
+        ["ratscan", "scan", str(mods), "--recursive", "--fail-on-suspicious", "--output", str(output)],
+    )
+
+    assert main() == 1
+    reports = json.loads(output.read_text(encoding="utf-8"))
+    assert len(reports) == 1
+    assert reports[0]["verdict"] == "SUSPICIOUS"
