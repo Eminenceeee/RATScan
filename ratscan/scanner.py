@@ -13,6 +13,8 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
+REPORT_SCHEMA_VERSION = "1.0"
+
 MAX_ARCHIVE_ENTRIES = 5_000
 MAX_MEMBER_UNCOMPRESSED = 100 * 1024 * 1024
 MAX_TOTAL_UNCOMPRESSED = 500 * 1024 * 1024
@@ -125,6 +127,7 @@ def scan_file(file_path: str | os.PathLike[str]) -> dict[str, Any]:
         header = handle.read(16)
 
     report: dict[str, Any] = {
+        "report_version": REPORT_SCHEMA_VERSION,
         "path": str(path.resolve()),
         "name": path.name,
         "size_bytes": stat.st_size,
