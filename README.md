@@ -11,6 +11,7 @@ RATScan is an open-source, local-first malware inspection project focused on Min
 - Inspect Minecraft Java mods and plugins (`.jar`) and common archives.
 - Identify Windows executable formats such as PE files (`.exe`, `.dll`, `.sys`).
 - Calculate SHA-256 hashes and record file metadata.
+- Scan individual files or bounded directories without following symbolic links.
 - Run YARA rules and integrate established scanners where available.
 - Explain findings with evidence and confidence rather than relying on a single opaque score.
 - Keep scanning local by default; any future cloud reputation lookup or sample upload must be explicit opt-in.
@@ -39,6 +40,8 @@ ratscan --version
 ratscan scan path/to/suspicious-file.jar
 # Optional: return exit code 1 when a suspicious indicator is found
 ratscan scan path/to/suspicious-file.jar --fail-on-suspicious
+# Scan a Minecraft mods folder and its subfolders
+ratscan scan path/to/mods --recursive --output scan-report.json
 ```
 
 For a source checkout without installing the CLI:
