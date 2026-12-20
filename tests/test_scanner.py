@@ -240,3 +240,21 @@ def test_flags_duplicate_archive_paths_after_separator_normalization(tmp_path) -
     finding = next(item for item in report["findings"] if item["id"] == "ARCHIVE_DUPLICATE_PATH")
     assert finding["evidence"] == ["folder/payload.txt"]
     assert report["archive"]["duplicate_paths"] == ["folder/payload.txt"]
+
+
+def test_flags_symbolic_link_archive_entries(tmp_path) -> None:
+    import stat
+
+    sample = tmp_path / "symlink-entry.jar"
+    link = zipfile.ZipInfo("linked-file")
+    link.create_system = 3
+    link.external_attr = (stat.S_IFLNK | 0o777) << 16
+    with zipfile.ZipFile(sample, "w") as archive:
+        archive.writestr(link, "target.txt")
+
+    report = scan_file(sample)
+
+    assert report["verdict"] == "SUSPICIOUS"
+    finding = next(item for item in report["findings"] if item["id"] == "ARCHIVE_SYMLINK_ENTRY")
+    assert finding["evidence"] == ["linked-file"]
+    assert report["archive"]["symlink_entries"] == ["linked-file"]
