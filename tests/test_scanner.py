@@ -121,7 +121,7 @@ def test_malformed_zip_returns_warning_instead_of_crashing(tmp_path) -> None:
 
 
 def test_archive_entry_limit_is_enforced(tmp_path, monkeypatch) -> None:
-    import ratscan.scanner as scanner
+    from ratscan import scanner
 
     sample = tmp_path / "many-entries.jar"
     with zipfile.ZipFile(sample, "w") as archive:
@@ -138,7 +138,7 @@ def test_archive_entry_limit_is_enforced(tmp_path, monkeypatch) -> None:
 
 
 def test_member_uncompressed_size_limit_is_enforced(tmp_path, monkeypatch) -> None:
-    import ratscan.scanner as scanner
+    from ratscan import scanner
 
     sample = tmp_path / "large-member.jar"
     with zipfile.ZipFile(sample, "w") as archive:
@@ -152,7 +152,7 @@ def test_member_uncompressed_size_limit_is_enforced(tmp_path, monkeypatch) -> No
 
 
 def test_total_uncompressed_size_limit_is_enforced(tmp_path, monkeypatch) -> None:
-    import ratscan.scanner as scanner
+    from ratscan import scanner
 
     sample = tmp_path / "large-total.jar"
     with zipfile.ZipFile(sample, "w") as archive:
