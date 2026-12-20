@@ -427,3 +427,16 @@ def test_cli_directory_output_and_fail_on_suspicious(tmp_path, monkeypatch) -> N
     reports = json.loads(output.read_text(encoding="utf-8"))
     assert len(reports) == 1
     assert reports[0]["verdict"] == "SUSPICIOUS"
+
+
+def test_scan_file_rejects_symbolic_link_input(tmp_path) -> None:
+    original = tmp_path / "original.txt"
+    original.write_text("content", encoding="utf-8")
+    linked = tmp_path / "linked.txt"
+    try:
+        linked.symlink_to(original)
+    except OSError:
+        pytest.skip("symbolic links are unavailable on this platform")
+
+    with pytest.raises(ValueError, match="Not a regular file"):
+        scan_file(linked)
