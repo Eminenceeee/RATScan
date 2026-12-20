@@ -376,3 +376,18 @@ def test_scan_directory_does_not_recurse_into_symlinked_directories(tmp_path) ->
     reports = scan_directory(tmp_path, recursive=True)
 
     assert reports == []
+
+
+def test_normal_archive_paths_remain_inconclusive(tmp_path) -> None:
+    sample = tmp_path / "normal.jar"
+    with zipfile.ZipFile(sample, "w") as archive:
+        archive.writestr("assets/textures/stone.png", b"image-placeholder")
+        archive.writestr("META-INF/MANIFEST.MF", "Manifest-Version: 1.0")
+
+    report = scan_file(sample)
+
+    assert report["verdict"] == "INCONCLUSIVE"
+    assert report["findings"] == []
+    assert report["archive"]["suspicious_paths"] == []
+    assert report["archive"]["duplicate_paths"] == []
+    assert report["archive"]["symlink_entries"] == []
