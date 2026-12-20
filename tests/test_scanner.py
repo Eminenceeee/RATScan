@@ -78,7 +78,9 @@ def test_report_contains_stable_top_level_fields(tmp_path) -> None:
 
     report = scan_file(sample)
 
+    assert report["report_version"] == "1.0"
     assert {
+        "report_version",
         "path",
         "name",
         "size_bytes",
