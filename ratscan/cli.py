@@ -10,7 +10,7 @@ import tempfile
 from pathlib import Path
 
 from ratscan import __version__
-from ratscan.scanner import scan_directory, scan_file
+from ratscan.scanner import MAX_DIRECTORY_FILES, scan_directory, scan_file
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -31,8 +31,8 @@ def build_parser() -> argparse.ArgumentParser:
     scan_parser.add_argument(
         "--max-files",
         type=int,
-        default=1000,
-        help="Lower the directory scan file limit (maximum 1,000).",
+        default=MAX_DIRECTORY_FILES,
+        help=f"Lower the directory scan file limit (maximum {MAX_DIRECTORY_FILES}).",
     )
     scan_parser.add_argument(
         "--exclude",
