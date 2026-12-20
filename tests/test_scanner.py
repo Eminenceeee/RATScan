@@ -348,3 +348,31 @@ def test_scan_directory_does_not_follow_file_symlinks(tmp_path) -> None:
     reports = scan_directory(tmp_path)
 
     assert [report["name"] for report in reports] == ["original.txt"]
+
+
+def test_scan_directory_rejects_symlink_root(tmp_path) -> None:
+    real_directory = tmp_path / "real"
+    real_directory.mkdir()
+    linked_directory = tmp_path / "linked"
+    try:
+        linked_directory.symlink_to(real_directory, target_is_directory=True)
+    except OSError:
+        pytest.skip("directory symbolic links are unavailable on this platform")
+
+    with pytest.raises(ValueError, match="Not a regular directory"):
+        scan_directory(linked_directory)
+
+
+def test_scan_directory_does_not_recurse_into_symlinked_directories(tmp_path) -> None:
+    real_directory = tmp_path / "real"
+    real_directory.mkdir()
+    (real_directory / "secret.txt").write_text("content", encoding="utf-8")
+    linked_directory = tmp_path / "linked"
+    try:
+        linked_directory.symlink_to(real_directory, target_is_directory=True)
+    except OSError:
+        pytest.skip("directory symbolic links are unavailable on this platform")
+
+    reports = scan_directory(tmp_path, recursive=True)
+
+    assert reports == []
