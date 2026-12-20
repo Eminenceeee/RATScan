@@ -64,6 +64,7 @@ def _is_unsafe_archive_path(name: str) -> bool:
         or bool(_WINDOWS_DRIVE_PATH.match(normalized))
         or any(":" in part for part in parts)
         or any(_WINDOWS_RESERVED_NAME.match(part.rstrip(" .")) for part in parts)
+        or any(part.endswith((" ", ".")) for part in parts if part)
         or any(part == ".." for part in parts)
     )
 
