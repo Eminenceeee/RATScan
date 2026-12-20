@@ -95,10 +95,13 @@ def inspect_zip(path: Path) -> dict[str, Any]:
             seen_paths: set[str] = set()
             for info in infos:
                 name = info.filename.replace("\\", "/")
-                if name in seen_paths:
+                collision_key = "/".join(
+                    part.rstrip(" .").casefold() for part in name.split("/")
+                )
+                if collision_key in seen_paths:
                     result["duplicate_paths"].append(name[:240])
                 else:
-                    seen_paths.add(name)
+                    seen_paths.add(collision_key)
                 if _is_unsafe_archive_path(name):
                     result["suspicious_paths"].append(name[:240])
                 unix_mode = info.external_attr >> 16
