@@ -78,6 +78,7 @@ def inspect_zip(path: Path) -> dict[str, Any]:
         "duplicate_paths": [],
         "symlink_entries": [],
         "encrypted_members": [],
+        "high_compression_ratio_members": [],
         "resource_limit_exceeded": False,
         "warnings": [],
     }
@@ -109,6 +110,8 @@ def inspect_zip(path: Path) -> dict[str, Any]:
                     result["symlink_entries"].append(name[:240])
                 if info.flag_bits & 0x1:
                     result["encrypted_members"].append(name[:240])
+                if info.file_size >= 10 * 1024 * 1024 and info.file_size / max(info.compress_size, 1) >= 1000:
+                    result["high_compression_ratio_members"].append(name[:240])
 
                 if info.file_size > MAX_MEMBER_UNCOMPRESSED:
                     result["resource_limit_exceeded"] = True
@@ -184,6 +187,14 @@ def scan_file(file_path: str | os.PathLike[str]) -> dict[str, Any]:
                 "severity": "MEDIUM",
                 "description": "Archive contains symbolic-link entries that may be handled differently by extractors.",
                 "evidence": archive_result["symlink_entries"][:20],
+            })
+            report["verdict"] = "SUSPICIOUS"
+        if archive_result["high_compression_ratio_members"]:
+            report["findings"].append({
+                "id": "ARCHIVE_HIGH_COMPRESSION_RATIO",
+                "severity": "MEDIUM",
+                "description": "Archive contains members with an unusually high declared compression ratio.",
+                "evidence": archive_result["high_compression_ratio_members"][:20],
             })
             report["verdict"] = "SUSPICIOUS"
         if archive_result["resource_limit_exceeded"]:
