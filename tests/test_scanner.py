@@ -6,7 +6,7 @@ import zipfile
 import pytest
 
 from ratscan.cli import main
-from ratscan.scanner import identify_format, scan_file
+from ratscan.scanner import identify_format, scan_directory, scan_file
 
 
 def test_identifies_pe_header() -> None:
@@ -280,3 +280,45 @@ def test_reports_encrypted_archive_members_as_a_limitation(tmp_path, monkeypatch
     assert report["verdict"] == "INCONCLUSIVE"
     assert report["archive"]["encrypted_members"] == ["protected.txt"]
     assert any("encrypted members" in warning for warning in report["archive"]["warnings"])
+
+
+def test_scan_directory_scans_only_top_level_files_by_default(tmp_path) -> None:
+    (tmp_path / "one.txt").write_text("one", encoding="utf-8")
+    nested = tmp_path / "nested"
+    nested.mkdir()
+    (nested / "two.txt").write_text("two", encoding="utf-8")
+
+    reports = scan_directory(tmp_path)
+
+    assert [report["name"] for report in reports] == ["one.txt"]
+
+
+def test_scan_directory_can_scan_recursively_in_stable_order(tmp_path) -> None:
+    nested = tmp_path / "nested"
+    nested.mkdir()
+    (nested / "b.txt").write_text("b", encoding="utf-8")
+    (tmp_path / "a.txt").write_text("a", encoding="utf-8")
+
+    reports = scan_directory(tmp_path, recursive=True)
+
+    assert [report["name"] for report in reports] == ["a.txt", "b.txt"]
+
+
+def test_scan_directory_enforces_file_count_limit(tmp_path, monkeypatch) -> None:
+    from ratscan import scanner
+
+    (tmp_path / "one.txt").write_text("one", encoding="utf-8")
+    (tmp_path / "two.txt").write_text("two", encoding="utf-8")
+    monkeypatch.setattr(scanner, "MAX_DIRECTORY_FILES", 1)
+
+    with pytest.raises(ValueError, match="configured limit"):
+        scan_directory(tmp_path)
+
+
+def test_scan_directory_rejects_missing_and_non_directory_paths(tmp_path) -> None:
+    with pytest.raises(FileNotFoundError):
+        scan_directory(tmp_path / "missing")
+    sample = tmp_path / "file.txt"
+    sample.write_text("content", encoding="utf-8")
+    with pytest.raises(ValueError, match="Not a directory"):
+        scan_directory(sample)
