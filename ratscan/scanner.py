@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+import stat
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -68,6 +69,7 @@ def inspect_zip(path: Path) -> dict[str, Any]:
         "entries": 0,
         "suspicious_paths": [],
         "duplicate_paths": [],
+        "symlink_entries": [],
         "resource_limit_exceeded": False,
         "warnings": [],
     }
@@ -91,6 +93,9 @@ def inspect_zip(path: Path) -> dict[str, Any]:
                     seen_paths.add(name)
                 if _is_unsafe_archive_path(name):
                     result["suspicious_paths"].append(name[:240])
+                unix_mode = info.external_attr >> 16
+                if info.create_system == 3 and stat.S_ISLNK(unix_mode):
+                    result["symlink_entries"].append(name[:240])
 
                 if info.file_size > MAX_MEMBER_UNCOMPRESSED:
                     result["resource_limit_exceeded"] = True
@@ -151,6 +156,14 @@ def scan_file(file_path: str | os.PathLike[str]) -> dict[str, Any]:
                 "severity": "MEDIUM",
                 "description": "Archive contains duplicate member paths after separator normalization.",
                 "evidence": archive_result["duplicate_paths"][:20],
+            })
+            report["verdict"] = "SUSPICIOUS"
+        if archive_result["symlink_entries"]:
+            report["findings"].append({
+                "id": "ARCHIVE_SYMLINK_ENTRY",
+                "severity": "MEDIUM",
+                "description": "Archive contains symbolic-link entries that may be handled differently by extractors.",
+                "evidence": archive_result["symlink_entries"][:20],
             })
             report["verdict"] = "SUSPICIOUS"
         if archive_result["resource_limit_exceeded"]:
