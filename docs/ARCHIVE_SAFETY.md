@@ -10,8 +10,8 @@ launch, load, or execute archive members.
   `MAX_MEMBER_UNCOMPRESSED`.
 - The sum of inspected members' declared uncompressed sizes is compared with
   `MAX_TOTAL_UNCOMPRESSED`.
-- Absolute member paths, Windows drive-prefixed paths, and parent-directory
-  components are reported as suspicious.
+- Absolute member paths, Windows drive-prefixed paths, alternate data stream
+  syntax, and parent-directory components are reported as suspicious.
 - Backslashes are normalized to forward slashes before path checks, so
   Windows-style traversal and UNC-like paths are not silently treated as
   ordinary relative paths.
@@ -40,7 +40,8 @@ endpoint protection, or cautious handling of untrusted files.
 ## Regression tests
 
 The scanner tests include parent-directory traversal, Windows-style traversal,
-absolute POSIX paths, drive-prefixed paths, UNC-like paths, malformed archives,
+absolute POSIX paths, drive-prefixed paths, UNC-like paths, Windows alternate
+ data stream paths, malformed archives,
 entry-count limits, per-member size limits, aggregate size limits, duplicate
 member paths, symbolic-link entries, encrypted-member limitations, missing
 inputs, directory inputs, and
