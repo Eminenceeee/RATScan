@@ -5,6 +5,7 @@ This module never executes scanned files and never extracts archive members.
 
 from __future__ import annotations
 
+import fnmatch
 import hashlib
 import os
 import re
@@ -222,7 +223,11 @@ def scan_file(file_path: str | os.PathLike[str]) -> dict[str, Any]:
     return report
 
 
-def scan_directory(directory: str | os.PathLike[str], recursive: bool = False) -> list[dict[str, Any]]:
+def scan_directory(
+    directory: str | os.PathLike[str],
+    recursive: bool = False,
+    exclude_patterns: list[str] | None = None,
+) -> list[dict[str, Any]]:
     """Scan regular files in a directory without following symbolic links."""
     root = Path(directory).expanduser()
     if root.is_symlink():
@@ -232,10 +237,20 @@ def scan_directory(directory: str | os.PathLike[str], recursive: bool = False) -
     if not root.is_dir():
         raise ValueError(f"Not a directory: {root}")
 
+    patterns = exclude_patterns or []
+    if any(not isinstance(pattern, str) or not pattern.strip() for pattern in patterns):
+        raise ValueError("exclude patterns must be non-empty strings")
+
     files: list[Path] = []
 
     def add_regular_file(candidate: Path) -> None:
         if candidate.is_symlink() or not candidate.is_file():
+            return
+        relative = candidate.relative_to(root).as_posix()
+        if any(
+            fnmatch.fnmatchcase(relative, pattern) or fnmatch.fnmatchcase(candidate.name, pattern)
+            for pattern in patterns
+        ):
             return
         files.append(candidate)
         if len(files) > MAX_DIRECTORY_FILES:
