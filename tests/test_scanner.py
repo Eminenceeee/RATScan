@@ -310,6 +310,11 @@ def test_scan_directory_enforces_file_count_limit(tmp_path, monkeypatch) -> None
     (tmp_path / "one.txt").write_text("one", encoding="utf-8")
     (tmp_path / "two.txt").write_text("two", encoding="utf-8")
     monkeypatch.setattr(scanner, "MAX_DIRECTORY_FILES", 1)
+    monkeypatch.setattr(
+        scanner,
+        "scan_file",
+        lambda _path: pytest.fail("files must not be scanned after the directory limit is exceeded"),
+    )
 
     with pytest.raises(ValueError, match="configured limit"):
         scan_directory(tmp_path)
