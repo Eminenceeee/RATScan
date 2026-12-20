@@ -541,3 +541,32 @@ def test_cli_refuses_hard_link_report_output_alias(tmp_path, monkeypatch, capsys
     assert main() == 2
     assert "must not overwrite a scanned input file" in capsys.readouterr().err
     assert sample.read_text(encoding="utf-8") == "keep this content"
+
+
+def test_scan_directory_excludes_matching_paths_and_basenames(tmp_path) -> None:
+    (tmp_path / "keep.jar").write_bytes(b"keep")
+    (tmp_path / "skip.jar").write_bytes(b"skip")
+    assets = tmp_path / "assets"
+    assets.mkdir()
+    (assets / "texture.png").write_bytes(b"image")
+
+    reports = scan_directory(tmp_path, recursive=True, exclude_patterns=["skip.jar", "assets/*"])
+
+    assert [report["name"] for report in reports] == ["keep.jar"]
+
+
+def test_scan_directory_rejects_empty_exclusion_patterns(tmp_path) -> None:
+    with pytest.raises(ValueError, match="exclude patterns must be non-empty"):
+        scan_directory(tmp_path, exclude_patterns=[" "])
+
+
+def test_cli_accepts_repeated_exclusion_patterns(tmp_path, monkeypatch, capsys) -> None:
+    (tmp_path / "keep.jar").write_bytes(b"keep")
+    (tmp_path / "skip.jar").write_bytes(b"skip")
+    monkeypatch.setattr(
+        "sys.argv",
+        ["ratscan", "scan", str(tmp_path), "--exclude", "*.jar", "--exclude", "keep.jar"],
+    )
+
+    assert main() == 0
+    assert json.loads(capsys.readouterr().out) == []
