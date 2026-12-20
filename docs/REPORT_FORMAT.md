@@ -10,7 +10,7 @@ RATScan emits one JSON object when scanning a single file and a JSON array of th
 | `path` | string | Resolved path of the scanned file. |
 | `name` | string | Basename of the scanned file. |
 | `size_bytes` | integer | File size reported by the filesystem. |
-| `sha256` | string | SHA-256 digest of the file bytes, calculated incrementally in chunks. |
+| `sha256` | string | SHA-256 digest of the file bytes, calculated incrementally in chunks from one open file handle. The scan fails if size or timestamps change during hashing. |
 | `format` | string | Best-effort format identification. Extension-only results are explicitly marked unverified. |
 | `verdict` | string | `INCONCLUSIVE` by default; `SUSPICIOUS` when a configured indicator is found. |
 | `findings` | array | Structured indicators with an ID, severity, description, and evidence. |
