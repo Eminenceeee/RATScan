@@ -226,3 +226,17 @@ def test_cli_returns_error_for_unwritable_output(tmp_path, monkeypatch, capsys) 
 
     assert main() == 2
     assert "could not write report" in capsys.readouterr().err
+
+
+def test_flags_duplicate_archive_paths_after_separator_normalization(tmp_path) -> None:
+    sample = tmp_path / "duplicate-paths.jar"
+    with zipfile.ZipFile(sample, "w") as archive:
+        archive.writestr(r"folder\\payload.txt", "first")
+        archive.writestr("folder/payload.txt", "second")
+
+    report = scan_file(sample)
+
+    assert report["verdict"] == "SUSPICIOUS"
+    finding = next(item for item in report["findings"] if item["id"] == "ARCHIVE_DUPLICATE_PATH")
+    assert finding["evidence"] == ["folder/payload.txt"]
+    assert report["archive"]["duplicate_paths"] == ["folder/payload.txt"]
