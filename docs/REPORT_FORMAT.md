@@ -37,6 +37,6 @@ Consumers should tolerate additional fields in future report versions and should
 
 ## Archive object
 
-The archive object currently reports whether a ZIP structure was recognized, the number of central-directory entries, suspicious member paths, whether configured metadata limits were exceeded, and any parser/limit warnings.
+The archive object reports whether a ZIP structure was recognized, the number of central-directory entries, suspicious and duplicate member paths, symbolic-link entries, encrypted members, whether configured metadata limits were exceeded, and any parser/limit warnings. Encrypted members are reported as an inspection limitation rather than automatically classified as malicious.
 
 RATScan does not extract archive members. Declared uncompressed sizes and paths are metadata supplied by the archive and must be treated as untrusted.
