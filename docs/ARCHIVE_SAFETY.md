@@ -25,6 +25,9 @@ launch, load, or execute archive members.
 - Encrypted members are listed with a warning. Their contents cannot be
   inspected without a password, so the overall verdict remains inconclusive
   unless another suspicious indicator is present.
+- Members of at least 10 MiB with a declared compression ratio of 1,000:1 or
+  greater are reported as a medium-severity heuristic. This is an indicator,
+  not proof of a decompression attack.
 
 ## Important limitations
 
