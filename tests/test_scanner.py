@@ -322,3 +322,15 @@ def test_scan_directory_rejects_missing_and_non_directory_paths(tmp_path) -> Non
     sample.write_text("content", encoding="utf-8")
     with pytest.raises(ValueError, match="Not a directory"):
         scan_directory(sample)
+
+
+def test_cli_scans_directory_and_emits_report_array(tmp_path, monkeypatch, capsys) -> None:
+    nested = tmp_path / "mods"
+    nested.mkdir()
+    (nested / "example.jar").write_bytes(b"not a real archive")
+    monkeypatch.setattr("sys.argv", ["ratscan", "scan", str(tmp_path), "--recursive"])
+
+    assert main() == 0
+    reports = json.loads(capsys.readouterr().out)
+    assert isinstance(reports, list)
+    assert [report["name"] for report in reports] == ["example.jar"]
