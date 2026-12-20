@@ -51,6 +51,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Exit with status 1 when the report contains a SUSPICIOUS verdict.",
     )
+    scan_parser.add_argument(
+        "--fail-on-inconclusive",
+        action="store_true",
+        help="Exit with status 1 when any result is INCONCLUSIVE or no files were scanned.",
+    )
     return parser
 
 
@@ -118,6 +123,10 @@ def main() -> int:
     if not args.quiet:
         print(rendered)
     if args.fail_on_suspicious and suspicious:
+        return 1
+    if args.fail_on_inconclusive and (
+        not reports or any(report["verdict"] == "INCONCLUSIVE" for report in reports)
+    ):
         return 1
     return 0
 
