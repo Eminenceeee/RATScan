@@ -570,3 +570,17 @@ def test_cli_accepts_repeated_exclusion_patterns(tmp_path, monkeypatch, capsys) 
 
     assert main() == 0
     assert json.loads(capsys.readouterr().out) == []
+
+
+def test_scan_directory_supports_a_lower_caller_file_limit(tmp_path) -> None:
+    (tmp_path / "one.txt").write_text("one", encoding="utf-8")
+    (tmp_path / "two.txt").write_text("two", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="configured limit of 1"):
+        scan_directory(tmp_path, max_files=1)
+
+
+@pytest.mark.parametrize("limit", [0, -1, 1001, True, 1.5])
+def test_scan_directory_rejects_invalid_file_limits(tmp_path, limit) -> None:
+    with pytest.raises(ValueError, match="max_files must be between"):
+        scan_directory(tmp_path, max_files=limit)
