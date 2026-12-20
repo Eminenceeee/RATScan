@@ -231,7 +231,7 @@ def test_cli_returns_error_for_unwritable_output(tmp_path, monkeypatch, capsys) 
 def test_flags_duplicate_archive_paths_after_separator_normalization(tmp_path) -> None:
     sample = tmp_path / "duplicate-paths.jar"
     with zipfile.ZipFile(sample, "w") as archive:
-        archive.writestr(r"folder\\payload.txt", "first")
+        archive.writestr(r"folder\payload.txt", "first")
         archive.writestr("folder/payload.txt", "second")
 
     report = scan_file(sample)
