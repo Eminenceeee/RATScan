@@ -1,6 +1,6 @@
 # RATScan JSON report format
 
-RATScan emits one JSON object per scanned file. The report is intended for human review and simple automation; it is not a certification that a file is safe.
+RATScan emits one JSON object when scanning a single file and a JSON array of those objects when scanning a directory. The report is intended for human review and simple automation; it is not a certification that a file is safe.
 
 ## Top-level fields
 
