@@ -364,7 +364,7 @@ def test_scan_directory_rejects_symlink_root(tmp_path) -> None:
 
 
 def test_scan_directory_does_not_recurse_into_symlinked_directories(tmp_path) -> None:
-    real_directory = tmp_path / "real"
+    real_directory = tmp_path.parent / f"{tmp_path.name}-outside"
     real_directory.mkdir()
     (real_directory / "secret.txt").write_text("content", encoding="utf-8")
     linked_directory = tmp_path / "linked"
