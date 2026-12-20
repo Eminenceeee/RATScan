@@ -61,6 +61,7 @@ def _is_unsafe_archive_path(name: str) -> bool:
     return (
         normalized.startswith("/")
         or bool(_WINDOWS_DRIVE_PATH.match(normalized))
+        or any(":" in part for part in parts)
         or any(part == ".." for part in parts)
     )
 
