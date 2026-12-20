@@ -260,3 +260,23 @@ def test_flags_symbolic_link_archive_entries(tmp_path) -> None:
     finding = next(item for item in report["findings"] if item["id"] == "ARCHIVE_SYMLINK_ENTRY")
     assert finding["evidence"] == ["linked-file"]
     assert report["archive"]["symlink_entries"] == ["linked-file"]
+
+
+def test_reports_encrypted_archive_members_as_a_limitation(tmp_path, monkeypatch) -> None:
+    sample = tmp_path / "encrypted-member.jar"
+    with zipfile.ZipFile(sample, "w") as archive:
+        archive.writestr("protected.txt", "placeholder")
+
+    original_infolist = zipfile.ZipFile.infolist
+
+    def encrypted_infolist(archive):
+        infos = original_infolist(archive)
+        infos[0].flag_bits |= 0x1
+        return infos
+
+    monkeypatch.setattr(zipfile.ZipFile, "infolist", encrypted_infolist)
+    report = scan_file(sample)
+
+    assert report["verdict"] == "INCONCLUSIVE"
+    assert report["archive"]["encrypted_members"] == ["protected.txt"]
+    assert any("encrypted members" in warning for warning in report["archive"]["warnings"])
