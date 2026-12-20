@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import zipfile
 
 import pytest
@@ -525,3 +526,18 @@ def test_cli_refuses_symbolic_link_report_output(tmp_path, monkeypatch, capsys) 
     assert main() == 2
     assert "must not be a symbolic link" in capsys.readouterr().err
     assert target.read_text(encoding="utf-8") == "keep this content"
+
+
+def test_cli_refuses_hard_link_report_output_alias(tmp_path, monkeypatch, capsys) -> None:
+    sample = tmp_path / "sample.txt"
+    sample.write_text("keep this content", encoding="utf-8")
+    linked_output = tmp_path / "report.json"
+    try:
+        os.link(sample, linked_output)
+    except OSError:
+        pytest.skip("hard links are unavailable on this platform")
+    monkeypatch.setattr("sys.argv", ["ratscan", "scan", str(sample), "--output", str(linked_output)])
+
+    assert main() == 2
+    assert "must not overwrite a scanned input file" in capsys.readouterr().err
+    assert sample.read_text(encoding="utf-8") == "keep this content"
