@@ -24,6 +24,12 @@ def build_parser() -> argparse.ArgumentParser:
     scan_parser.add_argument("file", help="Path to the file to inspect.")
     scan_parser.add_argument("--output", "-o", help="Write the JSON report to this path.")
     scan_parser.add_argument(
+        "--max-files",
+        type=int,
+        default=1000,
+        help="Lower the directory scan file limit (maximum 1,000).",
+    )
+    scan_parser.add_argument(
         "--exclude",
         action="append",
         default=[],
@@ -52,6 +58,7 @@ def main() -> int:
                 target,
                 recursive=args.recursive,
                 exclude_patterns=args.exclude,
+                max_files=args.max_files,
             )
             suspicious = any(report["verdict"] == "SUSPICIOUS" for report in reports)
         else:
