@@ -400,3 +400,12 @@ def test_scan_directory_breaks_casefold_sort_ties_deterministically(tmp_path) ->
     reports = scan_directory(tmp_path)
 
     assert [report["name"] for report in reports] == ["A.txt", "a.txt"]
+
+
+def test_cli_rejects_recursive_flag_for_regular_file(tmp_path, monkeypatch, capsys) -> None:
+    sample = tmp_path / "single.txt"
+    sample.write_text("content", encoding="utf-8")
+    monkeypatch.setattr("sys.argv", ["ratscan", "scan", str(sample), "--recursive"])
+
+    assert main() == 2
+    assert "--recursive requires a directory" in capsys.readouterr().err
