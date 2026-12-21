@@ -30,12 +30,12 @@ ratscan scan path/to/mods --recursive --fail-on-inconclusive
 
 | Code | Meaning |
 | --- | --- |
-| `0` | Scan completed, or version information was printed. |
-| `1` | Scan completed and the verdict was `SUSPICIOUS`, with `--fail-on-suspicious` enabled. |
+| `0` | Scan completed without a verdict matched by an enabled failure flag, or version information was printed. |
+| `1` | An enabled verdict flag matched: `--fail-on-suspicious` found a `SUSPICIOUS` report, or `--fail-on-inconclusive` found an `INCONCLUSIVE` report or an empty directory scan. |
 | `2` | Input validation, scan, or report-output error. |
 
-An `INCONCLUSIVE` result is not proof that a file is safe. RATScan is an early-development static inspection tool, not a replacement for antivirus or sandboxing.
+If both verdict flags are enabled, either matching verdict produces exit status `1`. A scan that returns `INCONCLUSIVE` is not proof that a file is safe; the strict flag is useful when automation should require a conclusive result.
 
 ## Automation
 
-Use `--fail-on-suspicious` when a script should stop on a detected suspicious indicator. Always preserve the JSON report as an artifact for review, and do not automatically delete or quarantine files based only on the current early-development verdict.
+Use `--fail-on-suspicious` when a script should stop on a detected suspicious indicator. Use `--fail-on-inconclusive` when a pipeline must also fail closed on inconclusive results or empty directory scans. Always preserve the JSON report as an artifact for review, and do not automatically delete or quarantine files based only on the current early-development verdict.
