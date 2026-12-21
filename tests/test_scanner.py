@@ -638,3 +638,24 @@ def test_small_high_ratio_archive_member_is_not_flagged_by_size_threshold(tmp_pa
 
     assert report["verdict"] == "INCONCLUSIVE"
     assert report["archive"]["high_compression_ratio_members"] == []
+
+
+def test_scan_directory_uses_current_default_file_limit(tmp_path, monkeypatch) -> None:
+    from ratscan import scanner
+
+    (tmp_path / "one.txt").write_text("one", encoding="utf-8")
+    (tmp_path / "two.txt").write_text("two", encoding="utf-8")
+    monkeypatch.setattr(scanner, "MAX_DIRECTORY_FILES", 1)
+
+    with pytest.raises(ValueError, match="configured limit of 1"):
+        scan_directory(tmp_path)
+
+
+def test_cli_quiet_requires_output_before_opening_input(monkeypatch, capsys) -> None:
+    monkeypatch.setattr(
+        "sys.argv",
+        ["ratscan", "scan", "missing-input.jar", "--quiet"],
+    )
+
+    assert main() == 2
+    assert "--quiet requires --output" in capsys.readouterr().err
