@@ -31,7 +31,7 @@ ratscan scan path/to/mods --recursive --fail-on-inconclusive
 | Code | Meaning |
 | --- | --- |
 | `0` | Scan completed, or version information was printed. |
-| `1` | Scan completed and the verdict was `SUSPICIOUS`, with `--fail-on-suspicious` enabled. |
+| `1` | Scan completed and `--fail-on-suspicious` found a `SUSPICIOUS` result, or `--fail-on-inconclusive` found an inconclusive result or an empty directory. |
 | `2` | Input validation, scan, or report-output error. |
 
 An `INCONCLUSIVE` result is not proof that a file is safe. RATScan is an early-development static inspection tool, not a replacement for antivirus or sandboxing.
