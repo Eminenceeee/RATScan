@@ -61,6 +61,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main() -> int:
     args = build_parser().parse_args()
+    if args.quiet and not args.output:
+        print("RATScan: --quiet requires --output", file=sys.stderr)
+        return 2
+
     try:
         target = Path(args.file).expanduser()
         if target.is_dir():
@@ -82,10 +86,6 @@ def main() -> int:
         return 2
 
     rendered = json.dumps(reports[0] if len(reports) == 1 and not target.is_dir() else reports, indent=2)
-    if args.quiet and not args.output:
-        print("RATScan: --quiet requires --output", file=sys.stderr)
-        return 2
-
     if args.output:
         output_path = Path(args.output).expanduser()
         try:
