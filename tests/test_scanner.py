@@ -659,3 +659,16 @@ def test_cli_quiet_requires_output_before_opening_input(monkeypatch, capsys) -> 
 
     assert main() == 2
     assert "--quiet requires --output" in capsys.readouterr().err
+
+
+def test_malformed_zip_is_reported_as_inconclusive_without_crashing(tmp_path) -> None:
+    sample = tmp_path / "malformed.jar"
+    sample.write_bytes(b"PK\\x03\\x04" + b"not-a-valid-central-directory")
+
+    report = scan_file(sample)
+
+    assert report["format"] == "ZIP archive (possibly JAR)"
+    assert report["verdict"] == "INCONCLUSIVE"
+    assert report["findings"] == []
+    assert report["archive"]["is_zip"] is False
+    assert any("Could not inspect ZIP structure" in warning for warning in report["archive"]["warnings"])
