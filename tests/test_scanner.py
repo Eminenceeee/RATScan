@@ -663,7 +663,7 @@ def test_cli_quiet_requires_output_before_opening_input(monkeypatch, capsys) -> 
 
 def test_malformed_zip_is_reported_as_inconclusive_without_crashing(tmp_path) -> None:
     sample = tmp_path / "malformed.jar"
-    sample.write_bytes(b"PK\\x03\\x04" + b"not-a-valid-central-directory")
+    sample.write_bytes(b"PK\x03\x04" + b"not-a-valid-central-directory")
 
     report = scan_file(sample)
 
