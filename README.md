@@ -31,7 +31,7 @@ Requires Python 3.11 or newer. CI tests Python 3.11, 3.12, and 3.13.
 ```bash
 python -m venv .venv
 # Windows:
-.venv\\Scripts\\activate
+.venv\Scripts\activate
 # macOS/Linux:
 source .venv/bin/activate
 
