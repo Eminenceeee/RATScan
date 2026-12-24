@@ -184,15 +184,19 @@ def inspect_pe(data: bytes) -> dict[str, Any]:
         else:
             thunk_width = 8 if magic == 0x20B else 4
             ordinal_mask = 1 << (thunk_width * 8 - 1)
+            descriptor_terminated = False
+            descriptor_truncated = False
             for descriptor_index in range(min(directory_size // 20, 128)):
                 descriptor_offset = rva_to_offset(directory_start + descriptor_index * 20, 20)
                 if descriptor_offset is None:
                     result['warnings'].append('PE import descriptor table is truncated.')
+                    descriptor_truncated = True
                     break
                 original_thunk = int.from_bytes(data[descriptor_offset:descriptor_offset + 4], 'little')
                 name_rva = int.from_bytes(data[descriptor_offset + 12:descriptor_offset + 16], 'little')
                 first_thunk = int.from_bytes(data[descriptor_offset + 16:descriptor_offset + 20], 'little')
                 if not (original_thunk or name_rva or first_thunk):
+                    descriptor_terminated = True
                     break
                 name_offset = rva_to_offset(name_rva)
                 dll_name = read_ascii_z(name_offset) if name_offset is not None else None
@@ -226,6 +230,8 @@ def inspect_pe(data: bytes) -> dict[str, Any]:
                 imports.append({'dll': dll_name, 'symbols': symbols})
             if directory_size // 20 > 128:
                 result['warnings'].append('PE import descriptor limit reached.')
+            elif directory_size and not descriptor_terminated and not descriptor_truncated:
+                result['warnings'].append('PE import descriptor table has no null terminator within its declared size.')
     machine_names = {
         0x014C: "x86",
         0x8664: "x86-64",
