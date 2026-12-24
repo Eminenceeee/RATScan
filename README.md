@@ -57,9 +57,16 @@ python -m ratscan scan path/to/file
 See [docs/CLI.md](docs/CLI.md) for command options and exit codes, and
 [docs/REPORT_FORMAT.md](docs/REPORT_FORMAT.md) for the JSON report structure.
 
-## Initial scan output
+## What RATScan inspects today
 
-The first milestone reports basic file facts and SHA-256. Detection engines and format-specific analyzers will be added incrementally. Unsupported formats are reported as **inconclusive**, not clean.
+The current scanner records basic file facts and SHA-256 hashes, then applies bounded, static metadata checks where supported:
+
+- **ZIP/JAR archives:** central-directory paths, duplicate and unsafe paths, symbolic links, encrypted entries, compression-ratio indicators, and configured resource limits.
+- **JAR metadata:** a manifest read capped at 64 KiB and a filename-only inventory of up to 50 `.class` paths.
+- **Standalone Java classes:** a read capped at 1 MiB to report selected class-file header and constant-pool metadata. This is partial inspection, not complete class-file validation.
+- **Other formats:** basic format identification only where a supported signature is recognized.
+
+RATScan does not execute scanned files, load Java classes, or extract archive members. Detection engines and deeper format analyzers remain future work. Unsupported or insufficiently inspected files stay **inconclusive**, never automatically clean. See [docs/REPORT_FORMAT.md](docs/REPORT_FORMAT.md) for the report fields and limitations.
 
 ## Roadmap
 
