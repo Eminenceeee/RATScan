@@ -86,11 +86,56 @@ def inspect_zip(path: Path) -> dict[str, Any]:
         "high_compression_ratio_members": [],
         "resource_limit_exceeded": False,
         "warnings": [],
+        "jar": {
+            "is_jar": False,
+            "manifest_present": False,
+            "manifest_attributes": {},
+        },
     }
     try:
         with zipfile.ZipFile(path) as archive:
             result["is_zip"] = True
             infos = archive.infolist()
+            manifest_info = next(
+                (
+                    info for info in infos
+                    if info.filename.replace("\\", "/").casefold() == "meta-inf/manifest.mf"
+                ),
+                None,
+            )
+            if manifest_info is not None:
+                result["jar"]["manifest_present"] = True
+                if manifest_info.file_size <= 64 * 1024 and not (manifest_info.flag_bits & 0x1):
+                    try:
+                        with archive.open(manifest_info) as manifest_handle:
+                            manifest_bytes = manifest_handle.read(64 * 1024 + 1)
+                        if len(manifest_bytes) <= 64 * 1024:
+                            manifest_text = manifest_bytes.decode("utf-8", errors="replace")
+                            unfolded: list[str] = []
+                            for line in manifest_text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+                                if line.startswith(" ") and unfolded:
+                                    unfolded[-1] += line[1:]
+                                else:
+                                    unfolded.append(line)
+                            attributes: dict[str, str] = {}
+                            for line in unfolded:
+                                if not line:
+                                    break
+                                key, separator, value = line.partition(":")
+                                if separator and key.strip():
+                                    attributes[key.strip()] = value.lstrip(" ")
+                            result["jar"]["manifest_attributes"] = attributes
+                            result["jar"]["is_jar"] = True
+                        else:
+                            result["warnings"].append(
+                                "JAR manifest exceeds the bounded metadata read limit."
+                            )
+                    except (OSError, RuntimeError, zipfile.BadZipFile, EOFError):
+                        result["warnings"].append("Could not read JAR manifest metadata.")
+                else:
+                    result["warnings"].append(
+                        "JAR manifest was not read because it is encrypted or exceeds 64 KiB."
+                    )
             result["entries"] = len(infos)
             if len(infos) > MAX_ARCHIVE_ENTRIES:
                 result["resource_limit_exceeded"] = True

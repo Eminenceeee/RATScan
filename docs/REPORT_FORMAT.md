@@ -40,3 +40,14 @@ Consumers should tolerate additional fields in future report versions and should
 The archive object reports whether a ZIP structure was recognized, the number of central-directory entries, suspicious and colliding member paths, symbolic-link entries, encrypted members, members with extreme declared compression ratios, whether configured metadata limits were exceeded, and any parser/limit warnings. Encrypted members are reported as an inspection limitation rather than automatically classified as malicious. High compression ratios are heuristic indicators and do not prove malicious intent.
 
 RATScan does not extract archive members. Declared uncompressed sizes and paths are metadata supplied by the archive and must be treated as untrusted.
+
+
+## JAR manifest metadata
+
+When a ZIP archive contains `META-INF/MANIFEST.MF`, RATScan performs a bounded read of
+that manifest (maximum 64 KiB) and reports its main-section attributes under
+`archive.jar.manifest_attributes`. Continuation lines are unfolded according to the
+manifest format. This metadata is informational: a `Main-Class`, `Class-Path`, or
+multi-release declaration is not itself treated as malicious and does not change the
+verdict. Oversized or encrypted manifests are not read and produce a warning. No JAR
+classes are loaded or executed.

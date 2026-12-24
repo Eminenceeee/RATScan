@@ -638,3 +638,52 @@ def test_small_high_ratio_archive_member_is_not_flagged_by_size_threshold(tmp_pa
 
     assert report["verdict"] == "INCONCLUSIVE"
     assert report["archive"]["high_compression_ratio_members"] == []
+
+
+def test_extracts_bounded_jar_manifest_metadata_without_changing_verdict(tmp_path) -> None:
+    sample = tmp_path / "metadata.jar"
+    with zipfile.ZipFile(sample, "w") as archive:
+        archive.writestr(
+            "META-INF/MANIFEST.MF",
+            "Manifest-Version: 1.0\\r\\nMain-Class: example.Main\\r\\nMulti-Release: true\\r\\n\\r\\n",
+        )
+        archive.writestr("example/Main.class", b"not executed")
+
+    report = scan_file(sample)
+
+    assert report["verdict"] == "INCONCLUSIVE"
+    assert report["jar"]["is_jar"] is True
+    assert report["jar"]["manifest_present"] is True
+    assert report["jar"]["manifest_attributes"] == {
+        "Manifest-Version": "1.0",
+        "Main-Class": "example.Main",
+        "Multi-Release": "true",
+    }
+
+
+def test_unfolds_continuation_lines_in_jar_manifest(tmp_path) -> None:
+    sample = tmp_path / "continued.jar"
+    with zipfile.ZipFile(sample, "w") as archive:
+        archive.writestr(
+            "META-INF/MANIFEST.MF",
+            "Manifest-Version: 1.0\\r\\nClass-Path: libs/first.jar\\r\\n libs/second.jar\\r\\n\\r\\n",
+        )
+
+    report = scan_file(sample)
+
+    assert report["jar"]["manifest_attributes"]["Class-Path"] == (
+        "libs/first.jarlibs/second.jar"
+    )
+
+
+def test_does_not_read_oversized_jar_manifest(tmp_path) -> None:
+    sample = tmp_path / "oversized-manifest.jar"
+    with zipfile.ZipFile(sample, "w") as archive:
+        archive.writestr("META-INF/MANIFEST.MF", "A" * (64 * 1024 + 1))
+
+    report = scan_file(sample)
+
+    assert report["jar"]["manifest_present"] is True
+    assert report["jar"]["is_jar"] is False
+    assert report["jar"]["manifest_attributes"] == {}
+    assert any("bounded metadata read limit" in warning for warning in report["archive"]["warnings"])
