@@ -63,7 +63,7 @@ def identify_format(header: bytes, suffix: str) -> str:
 def inspect_java_class(data: bytes) -> dict[str, Any]:
     """Parse bounded Java class-file structure without loading or executing bytecode."""
     result: dict[str, Any] = {"valid_header": False, "warnings": []}
-    if len(data) < 10 or data[:4] != b"\\xca\\xfe\\xba\\xbe":
+    if len(data) < 10 or data[:4] != b"\xca\xfe\xba\xbe":
         result["warnings"].append("Invalid or truncated Java class-file header.")
         return result
 
