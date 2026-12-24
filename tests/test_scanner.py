@@ -773,10 +773,10 @@ def test_java_class_parser_rejects_long_constant_without_reserved_slot() -> None
     from ratscan.scanner import inspect_java_class
 
     malformed = (
-        b"\\xca\\xfe\\xba\\xbe"
+        bytes.fromhex("cafebabe")
         + struct.pack(">HHH", 0, 61, 2)
-        + b"\\x05"
-        + b"\\x00" * 8
+        + bytes([5])
+        + bytes(8)
         + struct.pack(">HHHH", 0x0021, 0, 0, 0)
     )
 
