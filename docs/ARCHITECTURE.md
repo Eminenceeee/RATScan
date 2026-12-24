@@ -7,14 +7,15 @@ RATScan is built in small, reviewable layers with a conservative static-analysis
 1. Expand the supplied path and validate that the target exists and is a regular file.
 2. Read a small header to identify common file formats using magic bytes where supported.
 3. Calculate SHA-256 incrementally in bounded chunks.
-4. For ZIP/JAR containers, inspect central-directory metadata without extracting members.
-5. Check archive member paths for absolute paths, Windows drive prefixes, and parent-directory components after normalizing backslashes.
-6. Enforce configured entry-count and declared uncompressed-size limits.
-7. Emit a JSON report with an intentionally conservative `INCONCLUSIVE` verdict unless a concrete suspicious condition is found.
+4. For ZIP/JAR containers, inspect central-directory metadata without extracting members, including bounded manifest metadata and a capped class-path inventory.
+5. For standalone Java class files, parse bounded constant-pool and class-declaration metadata without loading or executing bytecode.
+6. Check archive member paths for absolute paths, Windows drive prefixes, and parent-directory components after normalizing backslashes.
+7. Enforce configured entry-count and declared uncompressed-size limits.
+8. Emit a JSON report with an intentionally conservative `INCONCLUSIVE` verdict unless a concrete suspicious condition is found.
 
 ## Planned analyzers
 
-- `java/`: JAR manifest, class inventory, bytecode metadata, and suspicious capability indicators.
+- `java/`: deeper bytecode metadata and suspicious capability indicators; current support includes bounded JAR manifest/class inventory and standalone class headers.
 - `windows/`: PE headers, imports, sections, and entropy metadata.
 - `rules/`: versioned YARA rules with benign and suspicious test fixtures.
 - `integrations/`: optional ClamAV and other established scanners.
