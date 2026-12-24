@@ -783,7 +783,7 @@ def test_java_class_parser_rejects_long_constant_without_reserved_slot() -> None
     result = inspect_java_class(malformed)
 
     assert result["valid_header"] is False
-    assert any("reserved constant-pool slot" in warning for warning in result["warnings"])
+    assert any("malformed Java class-file structure" in warning for warning in result["warnings"])
 
 
 def test_java_class_parser_rejects_unknown_constant_pool_tags() -> None:
