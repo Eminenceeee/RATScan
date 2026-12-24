@@ -687,3 +687,37 @@ def test_does_not_read_oversized_jar_manifest(tmp_path) -> None:
     assert report["archive"]["jar"]["is_jar"] is False
     assert report["archive"]["jar"]["manifest_attributes"] == {}
     assert any("bounded metadata read limit" in warning for warning in report["archive"]["warnings"])
+
+
+def test_jar_class_inventory_is_metadata_only_and_bounded(tmp_path) -> None:
+    sample = tmp_path / "classes.jar"
+    with zipfile.ZipFile(sample, "w") as archive:
+        archive.writestr("META-INF/MANIFEST.MF", "Manifest-Version: 1.0\\r\\n\\r\\n")
+        archive.writestr("com/example/Plugin.class", b"not executed")
+        archive.writestr("com/example/Helper.CLASS", b"not executed")
+        archive.writestr("assets/config.json", b"{}")
+
+    report = scan_file(sample)
+    jar = report["archive"]["jar"]
+
+    assert jar["class_count"] == 2
+    assert jar["class_paths"] == [
+        "com/example/Plugin.class",
+        "com/example/Helper.CLASS",
+    ]
+    assert jar["class_inventory_truncated"] is False
+    assert report["verdict"] == "INCONCLUSIVE"
+
+
+def test_jar_class_inventory_caps_returned_paths(tmp_path) -> None:
+    sample = tmp_path / "many-classes.jar"
+    with zipfile.ZipFile(sample, "w") as archive:
+        archive.writestr("META-INF/MANIFEST.MF", "Manifest-Version: 1.0\\r\\n\\r\\n")
+        for index in range(55):
+            archive.writestr(f"example/Class{index}.class", b"")
+
+    jar = scan_file(sample)["archive"]["jar"]
+
+    assert jar["class_count"] == 55
+    assert len(jar["class_paths"]) == 50
+    assert jar["class_inventory_truncated"] is True
