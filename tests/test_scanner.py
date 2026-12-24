@@ -823,7 +823,7 @@ def test_inspects_bounded_pe_headers_without_loading_image(tmp_path) -> None:
         "name": ".text",
         "virtual_size": 0x1000,
         "virtual_address": 0x1000,
-        "raw_size": 0x200,
+        "raw_size": 0x400,
         "raw_pointer": 0x400,
         "characteristics": 0x60000020,
         "flags": ["contains_code", "executable", "readable"],
