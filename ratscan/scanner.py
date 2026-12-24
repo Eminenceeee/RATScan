@@ -60,6 +60,98 @@ def identify_format(header: bytes, suffix: str) -> str:
     return "Unknown"
 
 
+def inspect_java_class(data: bytes) -> dict[str, Any]:
+    """Parse bounded Java class-file structure without loading or executing bytecode."""
+    result: dict[str, Any] = {"valid_header": False, "warnings": []}
+    if len(data) < 10 or data[:4] != b"\\xca\\xfe\\xba\\xbe":
+        result["warnings"].append("Invalid or truncated Java class-file header.")
+        return result
+
+    minor_version = int.from_bytes(data[4:6], "big")
+    major_version = int.from_bytes(data[6:8], "big")
+    constant_pool_count = int.from_bytes(data[8:10], "big")
+    if constant_pool_count < 1 or constant_pool_count > 65535:
+        result["warnings"].append("Invalid Java constant-pool count.")
+        return result
+
+    offset = 10
+    pool: list[tuple[int, Any] | None] = [None] * constant_pool_count
+    try:
+        index = 1
+        while index < constant_pool_count:
+            tag = data[offset]
+            offset += 1
+            if tag == 1:
+                length = int.from_bytes(data[offset:offset + 2], "big")
+                offset += 2
+                value = data[offset:offset + length].decode("utf-8", errors="replace")
+                offset += length
+                pool[index] = (tag, value)
+            elif tag in {3, 4}:
+                offset += 4
+                pool[index] = (tag, None)
+            elif tag in {5, 6}:
+                offset += 8
+                pool[index] = (tag, None)
+                index += 1
+            elif tag in {7, 8, 16, 19, 20}:
+                value = int.from_bytes(data[offset:offset + 2], "big")
+                offset += 2
+                pool[index] = (tag, value)
+            elif tag in {9, 10, 11, 12, 17, 18}:
+                offset += 4
+                pool[index] = (tag, None)
+            elif tag == 15:
+                offset += 3
+                pool[index] = (tag, None)
+            else:
+                result["warnings"].append(f"Unsupported Java constant-pool tag: {tag}.")
+                return result
+            if offset > len(data):
+                raise ValueError("truncated constant pool")
+            index += 1
+
+        if offset + 8 > len(data):
+            raise ValueError("truncated class declaration")
+        access_flags = int.from_bytes(data[offset:offset + 2], "big")
+        this_index = int.from_bytes(data[offset + 2:offset + 4], "big")
+        super_index = int.from_bytes(data[offset + 4:offset + 6], "big")
+        offset += 6
+        interfaces_count = int.from_bytes(data[offset:offset + 2], "big")
+        offset += 2 + interfaces_count * 2
+        if offset + 2 > len(data):
+            raise ValueError("truncated fields count")
+        fields_count = int.from_bytes(data[offset:offset + 2], "big")
+        offset += 2
+
+        def class_name(class_index: int) -> str | None:
+            if class_index == 0 or class_index >= len(pool):
+                return None
+            entry = pool[class_index]
+            if entry is None or entry[0] != 7:
+                return None
+            name_index = entry[1]
+            if name_index >= len(pool):
+                return None
+            name_entry = pool[name_index]
+            return name_entry[1] if name_entry and name_entry[0] == 1 else None
+
+        result.update({
+            "valid_header": True,
+            "minor_version": minor_version,
+            "major_version": major_version,
+            "access_flags": access_flags,
+            "class_name": class_name(this_index),
+            "super_class": class_name(super_index),
+            "interfaces_count": interfaces_count,
+            "fields_count": fields_count,
+        })
+        return result
+    except (IndexError, ValueError, UnicodeError):
+        result["warnings"].append("Truncated or malformed Java class-file structure.")
+        return result
+
+
 def _is_unsafe_archive_path(name: str) -> bool:
     """Return whether a normalized ZIP member name is absolute or traverses upward."""
     normalized = name.replace("\\", "/")
@@ -233,6 +325,20 @@ def scan_file(file_path: str | os.PathLike[str]) -> dict[str, Any]:
             "A lack of findings is not evidence that this file is safe.",
         ],
     }
+
+    if report["format"] == "Java class file":
+        try:
+            with path.open("rb") as class_handle:
+                class_metadata = inspect_java_class(class_handle.read(1024 * 1024 + 1))
+            if len(class_metadata.get("warnings", [])) == 0 and class_metadata.get("valid_header"):
+                report["java_class"] = class_metadata
+            else:
+                report["java_class"] = class_metadata
+        except OSError as exc:
+            report["java_class"] = {
+                "valid_header": False,
+                "warnings": [f"Could not read Java class metadata: {type(exc).__name__}"],
+            }
 
     if report["format"] == "ZIP archive (possibly JAR)":
         archive_result = inspect_zip(path)
