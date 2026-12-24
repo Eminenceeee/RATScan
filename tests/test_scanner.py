@@ -933,3 +933,21 @@ def test_pe32_import_parser_uses_32_bit_thunks() -> None:
         "dll": "KERNEL32.dll",
         "symbols": [{"name": "CreateFileA"}],
     }]
+
+
+def test_pe_import_parser_warns_when_descriptor_table_has_no_terminator() -> None:
+    import struct
+
+    from ratscan.scanner import inspect_pe
+
+    data = bytearray(_minimal_pe_bytes())
+    struct.pack_into("<I", data, 0x98 + 112 + 8 + 4, 20)
+
+    result = inspect_pe(bytes(data))
+
+    assert result["valid_header"] is True
+    assert result["imports"] == [{
+        "dll": "KERNEL32.dll",
+        "symbols": [{"name": "CreateFileA"}],
+    }]
+    assert any("no null terminator" in warning for warning in result["warnings"])
