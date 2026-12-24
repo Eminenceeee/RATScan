@@ -90,6 +90,9 @@ def inspect_zip(path: Path) -> dict[str, Any]:
             "is_jar": False,
             "manifest_present": False,
             "manifest_attributes": {},
+            "class_count": 0,
+            "class_paths": [],
+            "class_inventory_truncated": False,
         },
     }
     try:
@@ -105,6 +108,17 @@ def inspect_zip(path: Path) -> dict[str, Any]:
             )
             if manifest_info is not None:
                 result["jar"]["manifest_present"] = True
+                class_infos = [
+                    info for info in infos
+                    if not info.is_dir()
+                    and info.filename.replace("\\\\", "/").casefold().endswith(".class")
+                ]
+                result["jar"]["class_count"] = len(class_infos)
+                result["jar"]["class_paths"] = [
+                    info.filename.replace("\\\\", "/")[:240]
+                    for info in class_infos[:50]
+                ]
+                result["jar"]["class_inventory_truncated"] = len(class_infos) > 50
                 if manifest_info.file_size <= 64 * 1024 and not (manifest_info.flag_bits & 0x1):
                     try:
                         with archive.open(manifest_info) as manifest_handle:
