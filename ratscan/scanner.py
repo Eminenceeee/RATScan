@@ -111,11 +111,11 @@ def inspect_zip(path: Path) -> dict[str, Any]:
                 class_infos = [
                     info for info in infos
                     if not info.is_dir()
-                    and info.filename.replace("\\\\", "/").casefold().endswith(".class")
+                    and info.filename.replace("\\", "/").casefold().endswith(".class")
                 ]
                 result["jar"]["class_count"] = len(class_infos)
                 result["jar"]["class_paths"] = [
-                    info.filename.replace("\\\\", "/")[:240]
+                    info.filename.replace("\\", "/")[:240]
                     for info in class_infos[:50]
                 ]
                 result["jar"]["class_inventory_truncated"] = len(class_infos) > 50
