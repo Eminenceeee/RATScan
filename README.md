@@ -66,7 +66,8 @@ The first milestone reports basic file facts and SHA-256. Detection engines and 
 - [x] Public project repository and safety-first project policy
 - [x] Core CLI and hashing
 - [x] Safe archive metadata inspection with resource limits
-- [ ] Java JAR inspection
+- [x] Java JAR manifest and bounded class inventory
+- [x] Standalone Java class-file header metadata inspection
 - [ ] Windows PE metadata inspection
 - [ ] YARA rule integration
 - [ ] ClamAV integration
