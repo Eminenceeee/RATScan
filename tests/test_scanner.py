@@ -979,3 +979,26 @@ def test_pe_parser_warns_when_declared_data_directories_exceed_optional_header()
 
     assert result["valid_header"] is True
     assert any("data-directory count exceeds" in warning for warning in result["warnings"])
+
+
+def test_pe_security_directory_is_reported_as_file_offset() -> None:
+    import struct
+
+    from ratscan.scanner import inspect_pe
+
+    data = bytearray(_minimal_pe_bytes())
+    security_entry = 0x98 + 112 + (4 * 8)
+    struct.pack_into("<II", data, security_entry, 0x700, 16)
+
+    result = inspect_pe(bytes(data))
+
+    security = next(
+        entry for entry in result["data_directories"]
+        if entry["name"] == "security"
+    )
+    assert security == {
+        "name": "security",
+        "address": 0x700,
+        "size": 16,
+        "address_type": "file_offset",
+    }
