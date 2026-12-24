@@ -78,7 +78,7 @@ RATScan does not execute scanned files, load Java classes, or extract archive me
 - [x] Windows PE header, section, and import metadata inspection
 - [ ] YARA rule integration
 - [ ] ClamAV integration
-- [ ] Structured JSON and HTML reports
+- [x] Structured JSON reports\n- [ ] HTML reports
 - [ ] Desktop application
 
 ## Archive inspection notes
