@@ -91,6 +91,33 @@ def inspect_pe(data: bytes) -> dict[str, Any]:
         result["warnings"].append("Unsupported PE optional-header magic.")
         return result
     subsystem = int.from_bytes(data[optional + 68:optional + 70], "little")
+    directory_count_offset = 108 if magic == 0x20B else 92
+    directory_table_offset = 112 if magic == 0x20B else 96
+    directory_names = (
+        "export", "import", "resource", "exception", "security", "base_relocation",
+        "debug", "architecture", "global_ptr", "tls", "load_config", "bound_import",
+        "iat", "delay_import", "clr", "reserved",
+    )
+    data_directories = []
+    if optional_size >= directory_count_offset + 4:
+        declared_directory_count = int.from_bytes(
+            data[optional + directory_count_offset:optional + directory_count_offset + 4],
+            "little",
+        )
+        available_directory_count = max(
+            0, (optional_size - directory_table_offset) // 8
+        )
+        for index in range(min(declared_directory_count, len(directory_names), available_directory_count)):
+            entry = optional + directory_table_offset + index * 8
+            address = int.from_bytes(data[entry:entry + 4], "little")
+            size = int.from_bytes(data[entry + 4:entry + 8], "little")
+            if address or size:
+                data_directories.append({
+                    "name": directory_names[index],
+                    "address": address,
+                    "size": size,
+                    "address_type": "file_offset" if index == 4 else "rva",
+                })
     section_table = optional + optional_size
     section_bytes = section_count * 40
     if section_count > 96 or section_table + section_bytes > len(data):
@@ -145,6 +172,7 @@ def inspect_pe(data: bytes) -> dict[str, Any]:
         "section_count": section_count,
         "section_names": section_names,
         "sections": sections,
+        "data_directories": data_directories,
     })
     return result
 
