@@ -178,6 +178,8 @@ def inspect_pe(data: bytes) -> dict[str, Any]:
     if import_directory:
         directory_start = import_directory['address']
         directory_size = import_directory['size']
+        if directory_size % 20:
+            result['warnings'].append('PE import directory size is not a whole number of descriptors.')
         directory_offset = rva_to_offset(directory_start, 20)
         if directory_offset is None:
             result['warnings'].append('PE import directory is not backed by bounded section data.')
