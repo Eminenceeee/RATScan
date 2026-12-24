@@ -369,8 +369,12 @@ def _is_unsafe_archive_path(name: str) -> bool:
     )
 
 
-def inspect_zip(path: Path) -> dict[str, Any]:
-    """Inspect ZIP central-directory metadata without extracting members."""
+def inspect_zip(source: Path | Any) -> dict[str, Any]:
+    """Inspect ZIP central-directory metadata without extracting members.
+
+    ``source`` may be a path or an already-open, seekable binary file handle.
+    The caller retains ownership of a supplied file handle.
+    """
     result: dict[str, Any] = {
         "is_zip": False,
         "entries": 0,
@@ -391,7 +395,12 @@ def inspect_zip(path: Path) -> dict[str, Any]:
         },
     }
     try:
-        with zipfile.ZipFile(path) as archive:
+        if hasattr(source, "read") and hasattr(source, "seek"):
+            source.seek(0)
+            archive_context = zipfile.ZipFile(source)
+        else:
+            archive_context = zipfile.ZipFile(source)
+        with archive_context as archive:
             result["is_zip"] = True
             infos = archive.infolist()
             manifest_info = next(
@@ -492,7 +501,7 @@ def inspect_zip(path: Path) -> dict[str, Any]:
 
 
 def scan_file(file_path: str | os.PathLike[str]) -> dict[str, Any]:
-    """Return factual metadata for a file; no file content is executed."""
+    """Return factual metadata for one stable file snapshot; no content is executed."""
     path = Path(file_path).expanduser()
     if path.is_symlink():
         raise ValueError(f"Not a regular file: {path}")
@@ -501,104 +510,111 @@ def scan_file(file_path: str | os.PathLike[str]) -> dict[str, Any]:
     if not path.is_file():
         raise ValueError(f"Not a regular file: {path}")
 
+    def identity(info: os.stat_result) -> tuple[int, int, int, int, int, int]:
+        return (
+            info.st_dev, info.st_ino, info.st_mode, info.st_size,
+            info.st_mtime_ns, info.st_ctime_ns,
+        )
+
     with path.open("rb") as handle:
         initial_stat = os.fstat(handle.fileno())
+        if not stat.S_ISREG(initial_stat.st_mode):
+            raise ValueError(f"Not a regular file: {path}")
+        initial_identity = identity(initial_stat)
+
+        def assert_unchanged() -> None:
+            try:
+                current_handle_stat = os.fstat(handle.fileno())
+                current_path_stat = os.stat(path, follow_symlinks=False)
+            except OSError as exc:
+                raise OSError(f"File changed while it was being scanned: {path}") from exc
+            if (
+                identity(current_handle_stat) != initial_identity
+                or identity(current_path_stat) != initial_identity
+                or not stat.S_ISREG(current_path_stat.st_mode)
+            ):
+                raise OSError(f"File changed while it was being scanned: {path}")
+
         header = handle.read(16)
         handle.seek(0)
         digest = _sha256_handle(handle)
-        final_stat = os.fstat(handle.fileno())
+        assert_unchanged()
 
-    snapshot_before = (initial_stat.st_size, initial_stat.st_mtime_ns, initial_stat.st_ctime_ns)
-    snapshot_after = (final_stat.st_size, final_stat.st_mtime_ns, final_stat.st_ctime_ns)
-    if snapshot_before != snapshot_after:
-        raise OSError(f"File changed while it was being scanned: {path}")
+        report: dict[str, Any] = {
+            "report_version": REPORT_SCHEMA_VERSION,
+            "path": str(path.resolve()),
+            "name": path.name,
+            "size_bytes": initial_stat.st_size,
+            "sha256": digest,
+            "format": identify_format(header, path.suffix),
+            "verdict": "INCONCLUSIVE",
+            "findings": [],
+            "notes": [
+                "Initial RATScan milestone: metadata and format identification only.",
+                "No malware signatures or behavioral analysis have been run.",
+                "A lack of findings is not evidence that this file is safe.",
+            ],
+        }
 
-    report: dict[str, Any] = {
-        "report_version": REPORT_SCHEMA_VERSION,
-        "path": str(path.resolve()),
-        "name": path.name,
-        "size_bytes": initial_stat.st_size,
-        "sha256": digest,
-        "format": identify_format(header, path.suffix),
-        "verdict": "INCONCLUSIVE",
-        "findings": [],
-        "notes": [
-            "Initial RATScan milestone: metadata and format identification only.",
-            "No malware signatures or behavioral analysis have been run.",
-            "A lack of findings is not evidence that this file is safe.",
-        ],
-    }
+        if report["format"] == "Windows PE/DOS executable":
+            handle.seek(0)
+            report["pe"] = inspect_pe(handle.read(1024 * 1024 + 1))
+            assert_unchanged()
 
-    if report["format"] == "Windows PE/DOS executable":
-        try:
-            with path.open("rb") as pe_handle:
-                report["pe"] = inspect_pe(pe_handle.read(1024 * 1024 + 1))
-        except OSError as exc:
-            report["pe"] = {
-                "valid_header": False,
-                "warnings": [f"Could not read PE metadata: {type(exc).__name__}"],
-            }
+        if report["format"] == "Java class file":
+            handle.seek(0)
+            report["java_class"] = inspect_java_class(handle.read(1024 * 1024 + 1))
+            assert_unchanged()
 
-    if report["format"] == "Java class file":
-        try:
-            with path.open("rb") as class_handle:
-                class_metadata = inspect_java_class(class_handle.read(1024 * 1024 + 1))
-            if len(class_metadata.get("warnings", [])) == 0 and class_metadata.get("valid_header"):
-                report["java_class"] = class_metadata
-            else:
-                report["java_class"] = class_metadata
-        except OSError as exc:
-            report["java_class"] = {
-                "valid_header": False,
-                "warnings": [f"Could not read Java class metadata: {type(exc).__name__}"],
-            }
-
-    if report["format"] == "ZIP archive (possibly JAR)":
-        archive_result = inspect_zip(path)
-        report["archive"] = archive_result
-        if archive_result["suspicious_paths"]:
-            report["findings"].append({
-                "id": "ARCHIVE_PATH_TRAVERSAL",
-                "severity": "HIGH",
-                "description": "Archive contains member paths with absolute or parent-directory traversal components.",
-                "evidence": archive_result["suspicious_paths"][:20],
-            })
-            report["verdict"] = "SUSPICIOUS"
-        if archive_result["duplicate_paths"]:
-            report["findings"].append({
-                "id": "ARCHIVE_DUPLICATE_PATH",
-                "severity": "MEDIUM",
-                "description": "Archive contains duplicate member paths after separator normalization.",
-                "evidence": archive_result["duplicate_paths"][:20],
-            })
-            report["verdict"] = "SUSPICIOUS"
-        if archive_result["symlink_entries"]:
-            report["findings"].append({
-                "id": "ARCHIVE_SYMLINK_ENTRY",
-                "severity": "MEDIUM",
-                "description": "Archive contains symbolic-link entries that may be handled differently by extractors.",
-                "evidence": archive_result["symlink_entries"][:20],
-            })
-            report["verdict"] = "SUSPICIOUS"
-        if archive_result["high_compression_ratio_members"]:
-            report["findings"].append({
-                "id": "ARCHIVE_HIGH_COMPRESSION_RATIO",
-                "severity": "MEDIUM",
-                "description": "Archive contains members with an unusually high declared compression ratio.",
-                "evidence": archive_result["high_compression_ratio_members"][:20],
-            })
-            report["verdict"] = "SUSPICIOUS"
-        if archive_result["resource_limit_exceeded"]:
-            report["findings"].append({
-                "id": "ARCHIVE_RESOURCE_LIMIT",
-                "severity": "MEDIUM",
-                "description": "Archive metadata exceeds configured inspection limits.",
-                "evidence": archive_result["warnings"],
-            })
-            if report["verdict"] == "INCONCLUSIVE":
+        if report["format"] == "ZIP archive (possibly JAR)":
+            handle.seek(0)
+            archive_result = inspect_zip(handle)
+            assert_unchanged()
+            report["archive"] = archive_result
+            if archive_result["suspicious_paths"]:
+                report["findings"].append({
+                    "id": "ARCHIVE_PATH_TRAVERSAL",
+                    "severity": "HIGH",
+                    "description": "Archive contains member paths with absolute or parent-directory traversal components.",
+                    "evidence": archive_result["suspicious_paths"][:20],
+                })
                 report["verdict"] = "SUSPICIOUS"
+            if archive_result["duplicate_paths"]:
+                report["findings"].append({
+                    "id": "ARCHIVE_DUPLICATE_PATH",
+                    "severity": "MEDIUM",
+                    "description": "Archive contains duplicate member paths after separator normalization.",
+                    "evidence": archive_result["duplicate_paths"][:20],
+                })
+                report["verdict"] = "SUSPICIOUS"
+            if archive_result["symlink_entries"]:
+                report["findings"].append({
+                    "id": "ARCHIVE_SYMLINK_ENTRY",
+                    "severity": "MEDIUM",
+                    "description": "Archive contains symbolic-link entries that may be handled differently by extractors.",
+                    "evidence": archive_result["symlink_entries"][:20],
+                })
+                report["verdict"] = "SUSPICIOUS"
+            if archive_result["high_compression_ratio_members"]:
+                report["findings"].append({
+                    "id": "ARCHIVE_HIGH_COMPRESSION_RATIO",
+                    "severity": "MEDIUM",
+                    "description": "Archive contains members with an unusually high declared compression ratio.",
+                    "evidence": archive_result["high_compression_ratio_members"][:20],
+                })
+                report["verdict"] = "SUSPICIOUS"
+            if archive_result["resource_limit_exceeded"]:
+                report["findings"].append({
+                    "id": "ARCHIVE_RESOURCE_LIMIT",
+                    "severity": "MEDIUM",
+                    "description": "Archive metadata exceeds configured inspection limits.",
+                    "evidence": archive_result["warnings"],
+                })
+                if report["verdict"] == "INCONCLUSIVE":
+                    report["verdict"] = "SUSPICIOUS"
 
-    return report
+        assert_unchanged()
+        return report
 
 
 def scan_directory(
