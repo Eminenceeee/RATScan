@@ -841,7 +841,7 @@ def test_pe_parser_rejects_out_of_bounds_pe_offset() -> None:
 def test_pe_parser_rejects_truncated_section_table() -> None:
     from ratscan.scanner import inspect_pe
 
-    result = inspect_pe(_minimal_pe_bytes()[:249])
+    result = inspect_pe(_minimal_pe_bytes()[:412])
 
     assert result["valid_header"] is False
     assert any("section table" in warning for warning in result["warnings"])
