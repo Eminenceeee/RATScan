@@ -153,6 +153,79 @@ def inspect_pe(data: bytes) -> dict[str, Any]:
             ],
         })
 
+    def rva_to_offset(rva: int, length: int = 1) -> int | None:
+        if rva < 0 or length < 0:
+            return None
+        for section_info in sections:
+            delta = rva - section_info['virtual_address']
+            if 0 <= delta and delta + length <= section_info['raw_size']:
+                offset = section_info['raw_pointer'] + delta
+                if offset + length <= len(data):
+                    return offset
+        return None
+
+    def read_ascii_z(offset: int, limit: int = 256) -> str | None:
+        if offset < 0 or offset >= len(data):
+            return None
+        end = min(len(data), offset + limit)
+        terminator = data.find(bytes([0]), offset, end)
+        if terminator < 0:
+            return None
+        return data[offset:terminator].decode('ascii', errors='replace')
+
+    imports = []
+    import_directory = next((entry for entry in data_directories if entry['name'] == 'import'), None)
+    if import_directory:
+        directory_start = import_directory['address']
+        directory_size = import_directory['size']
+        directory_offset = rva_to_offset(directory_start, 20)
+        if directory_offset is None:
+            result['warnings'].append('PE import directory is not backed by bounded section data.')
+        else:
+            thunk_width = 8 if magic == 0x20B else 4
+            ordinal_mask = 1 << (thunk_width * 8 - 1)
+            for descriptor_index in range(min(directory_size // 20, 128)):
+                descriptor_offset = rva_to_offset(directory_start + descriptor_index * 20, 20)
+                if descriptor_offset is None:
+                    result['warnings'].append('PE import descriptor table is truncated.')
+                    break
+                original_thunk = int.from_bytes(data[descriptor_offset:descriptor_offset + 4], 'little')
+                name_rva = int.from_bytes(data[descriptor_offset + 12:descriptor_offset + 16], 'little')
+                first_thunk = int.from_bytes(data[descriptor_offset + 16:descriptor_offset + 20], 'little')
+                if not (original_thunk or name_rva or first_thunk):
+                    break
+                name_offset = rva_to_offset(name_rva)
+                dll_name = read_ascii_z(name_offset) if name_offset is not None else None
+                if dll_name is None:
+                    result['warnings'].append('PE import DLL name is invalid or truncated.')
+                    continue
+                lookup_rva = original_thunk or first_thunk
+                symbols = []
+                if rva_to_offset(lookup_rva, thunk_width) is None:
+                    result['warnings'].append('PE import lookup table is outside bounded section data.')
+                else:
+                    for thunk_index in range(256):
+                        thunk_offset = rva_to_offset(lookup_rva + thunk_index * thunk_width, thunk_width)
+                        if thunk_offset is None:
+                            result['warnings'].append('PE import lookup table is truncated.')
+                            break
+                        value = int.from_bytes(data[thunk_offset:thunk_offset + thunk_width], 'little')
+                        if value == 0:
+                            break
+                        if value & ordinal_mask:
+                            symbols.append({'ordinal': value & 0xFFFF})
+                            continue
+                        name_entry = rva_to_offset(value, 3)
+                        symbol_name = read_ascii_z(name_entry + 2) if name_entry is not None else None
+                        if symbol_name is None:
+                            result['warnings'].append('PE imported symbol name is invalid or truncated.')
+                            break
+                        symbols.append({'name': symbol_name})
+                    else:
+                        result['warnings'].append('PE import symbol limit reached.')
+                imports.append({'dll': dll_name, 'symbols': symbols})
+            if directory_size // 20 > 128:
+                result['warnings'].append('PE import descriptor limit reached.')
     machine_names = {
         0x014C: "x86",
         0x8664: "x86-64",
@@ -173,6 +246,7 @@ def inspect_pe(data: bytes) -> dict[str, Any]:
         "section_names": section_names,
         "sections": sections,
         "data_directories": data_directories,
+        "imports": imports,
     })
     return result
 
