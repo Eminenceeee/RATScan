@@ -721,3 +721,55 @@ def test_jar_class_inventory_caps_returned_paths(tmp_path) -> None:
     assert jar["class_count"] == 55
     assert len(jar["class_paths"]) == 50
     assert jar["class_inventory_truncated"] is True
+
+
+def _minimal_java_class_bytes() -> bytes:
+    import struct
+
+    entries = [
+        b"\\x01" + struct.pack(">H", len("java/lang/Object")) + b"java/lang/Object",
+        b"\\x07" + struct.pack(">H", 1),
+        b"\\x01" + struct.pack(">H", len("example/Test")) + b"example/Test",
+        b"\\x07" + struct.pack(">H", 3),
+    ]
+    return (
+        b"\\xca\\xfe\\xba\\xbe"
+        + struct.pack(">HHH", 0, 61, 5)
+        + b"".join(entries)
+        + struct.pack(">HHHHHHH", 0x0021, 4, 2, 0, 0, 0, 0)
+    )
+
+
+def test_scans_java_class_header_without_executing_bytecode(tmp_path) -> None:
+    sample = tmp_path / "Test.class"
+    sample.write_bytes(_minimal_java_class_bytes())
+
+    report = scan_file(sample)
+
+    assert report["format"] == "Java class file"
+    assert report["java_class"]["valid_header"] is True
+    assert report["java_class"]["major_version"] == 61
+    assert report["java_class"]["class_name"] == "example/Test"
+    assert report["java_class"]["super_class"] == "java/lang/Object"
+    assert report["java_class"]["fields_count"] == 0
+    assert report["verdict"] == "INCONCLUSIVE"
+
+
+def test_java_class_parser_handles_truncated_constant_pool() -> None:
+    from ratscan.scanner import inspect_java_class
+
+    result = inspect_java_class(b"\\xca\\xfe\\xba\\xbe\\x00\\x00\\x00\\x3d\\x00\\x02")
+
+    assert result["valid_header"] is False
+    assert result["warnings"]
+
+
+def test_java_class_parser_rejects_unknown_constant_pool_tags() -> None:
+    from ratscan.scanner import inspect_java_class
+
+    result = inspect_java_class(
+        b"\\xca\\xfe\\xba\\xbe\\x00\\x00\\x00\\x3d\\x00\\x02\\xff"
+    )
+
+    assert result["valid_header"] is False
+    assert any("Unsupported" in warning for warning in result["warnings"])
