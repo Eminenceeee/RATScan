@@ -490,6 +490,9 @@ def test_scan_file_rejects_file_changed_during_hashing(tmp_path, monkeypatch) ->
         if calls == 1:
             return result
         return SimpleNamespace(
+            st_dev=result.st_dev,
+            st_ino=result.st_ino,
+            st_mode=result.st_mode,
             st_size=result.st_size + 1,
             st_mtime_ns=result.st_mtime_ns,
             st_ctime_ns=result.st_ctime_ns,
@@ -1002,3 +1005,42 @@ def test_pe_security_directory_is_reported_as_file_offset() -> None:
         "size": 16,
         "address_type": "file_offset",
     }
+
+
+
+def test_scan_file_rejects_path_replacement_after_hashing(tmp_path, monkeypatch) -> None:
+    from ratscan import scanner
+
+    sample = tmp_path / "sample.exe"
+    sample.write_bytes(_minimal_pe_bytes())
+    replacement = tmp_path / "replacement.exe"
+    replacement.write_bytes(b"MZ" + b"replacement")
+    original_hash = scanner._sha256_handle
+
+    def replace_after_hash(handle, chunk_size=1024 * 1024):
+        digest = original_hash(handle, chunk_size)
+        os.replace(replacement, sample)
+        return digest
+
+    monkeypatch.setattr(scanner, "_sha256_handle", replace_after_hash)
+
+    with pytest.raises(OSError, match="File changed while it was being scanned"):
+        scan_file(sample)
+
+
+def test_scan_file_rejects_in_place_modification_after_hashing(tmp_path, monkeypatch) -> None:
+    from ratscan import scanner
+
+    sample = tmp_path / "sample.exe"
+    sample.write_bytes(_minimal_pe_bytes())
+    original_hash = scanner._sha256_handle
+
+    def modify_after_hash(handle, chunk_size=1024 * 1024):
+        digest = original_hash(handle, chunk_size)
+        sample.write_bytes(b"MZ" + b"modified in place")
+        return digest
+
+    monkeypatch.setattr(scanner, "_sha256_handle", modify_after_hash)
+
+    with pytest.raises(OSError, match="File changed while it was being scanned"):
+        scan_file(sample)
