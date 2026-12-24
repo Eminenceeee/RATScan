@@ -57,3 +57,12 @@ JAR class inventory is derived only from central-directory filenames. RATScan re
 the total number of `.class` entries and at most 50 example paths; it does not read,
 parse, load, or execute class bytes. The inventory is informational and does not change
 the verdict.
+
+
+## Java class-file metadata
+
+Standalone Java `.class` files receive a bounded (1 MiB) structural header inspection.
+RATScan reports the class-file version, access flags, declared class and superclass
+names, interface count, and field count when the available bytes contain a valid
+constant pool and class declaration. This is metadata-only: bytecode is never loaded,
+verified by a JVM, or executed. Malformed and truncated structures remain inconclusive.
