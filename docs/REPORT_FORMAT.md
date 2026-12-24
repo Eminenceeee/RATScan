@@ -51,3 +51,9 @@ manifest format. This metadata is informational: a `Main-Class`, `Class-Path`, o
 multi-release declaration is not itself treated as malicious and does not change the
 verdict. Oversized or encrypted manifests are not read and produce a warning. No JAR
 classes are loaded or executed.
+
+
+JAR class inventory is derived only from central-directory filenames. RATScan reports
+the total number of `.class` entries and at most 50 example paths; it does not read,
+parse, load, or execute class bytes. The inventory is informational and does not change
+the verdict.
