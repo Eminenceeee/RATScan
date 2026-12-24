@@ -294,6 +294,8 @@ def inspect_java_class(data: bytes) -> dict[str, Any]:
                 offset += 4
                 pool[index] = (tag, None)
             elif tag in {5, 6}:
+                if index + 1 >= constant_pool_count:
+                    raise ValueError("long or double constant is missing its reserved constant-pool slot")
                 offset += 8
                 pool[index] = (tag, None)
                 index += 1
