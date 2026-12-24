@@ -134,7 +134,7 @@ def inspect_zip(path: Path) -> dict[str, Any]:
                         result["warnings"].append("Could not read JAR manifest metadata.")
                 else:
                     result["warnings"].append(
-                        "JAR manifest was not read because it is encrypted or exceeds 64 KiB."
+                        "JAR manifest exceeds the bounded metadata read limit (64 KiB) or is encrypted."
                     )
             result["entries"] = len(infos)
             if len(infos) > MAX_ARCHIVE_ENTRIES:
