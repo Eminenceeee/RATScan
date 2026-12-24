@@ -69,3 +69,13 @@ RATScan does not parse field or method bodies, enumerate methods, validate attri
 verify bytecode with a JVM, or execute code. A successful metadata parse must not be
 interpreted as proof that the complete class file is valid or safe. Malformed and
 truncated structures remain inconclusive.
+
+
+## Windows PE metadata
+
+Recognized Windows PE/DOS executables receive a bounded read of at most 1 MiB.
+When the DOS header, PE signature, COFF header, optional header, and bounded section
+table are present, RATScan reports the machine type, PE32/PE32+ indicator, subsystem,
+COFF characteristics, timestamp, and section names. The parser caps the section count
+at 96 and does not map, load, or execute the image. This is metadata inspection only;
+it is not a complete PE validation or malware verdict.
