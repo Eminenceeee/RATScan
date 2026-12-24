@@ -60,6 +60,73 @@ def identify_format(header: bytes, suffix: str) -> str:
     return "Unknown"
 
 
+def inspect_pe(data: bytes) -> dict[str, Any]:
+    """Read bounded PE headers and section names; never load or execute the image."""
+    result: dict[str, Any] = {"valid_header": False, "warnings": []}
+    if len(data) < 64 or data[:2] != b"MZ":
+        result["warnings"].append("Invalid or truncated DOS header.")
+        return result
+    pe_offset = int.from_bytes(data[0x3C:0x40], "little")
+    if pe_offset < 64 or pe_offset + 24 > len(data):
+        result["warnings"].append("PE header offset is outside the bounded metadata buffer.")
+        return result
+    if data[pe_offset:pe_offset + 4] != b"PE\\x00\\x00":
+        result["warnings"].append("PE signature was not found at the declared offset.")
+        return result
+
+    coff = pe_offset + 4
+    machine = int.from_bytes(data[coff:coff + 2], "little")
+    section_count = int.from_bytes(data[coff + 2:coff + 4], "little")
+    timestamp = int.from_bytes(data[coff + 4:coff + 8], "little")
+    optional_size = int.from_bytes(data[coff + 16:coff + 18], "little")
+    characteristics = int.from_bytes(data[coff + 18:coff + 20], "little")
+    optional = coff + 20
+    if optional_size < 2 or optional + optional_size > len(data):
+        result["warnings"].append("PE optional header is truncated or outside the bounded metadata buffer.")
+        return result
+
+    magic = int.from_bytes(data[optional:optional + 2], "little")
+    if magic not in {0x10B, 0x20B}:
+        result["warnings"].append("Unsupported PE optional-header magic.")
+        return result
+    subsystem_offset = 68 if magic == 0x10B else 68
+    subsystem = None
+    if optional_size >= subsystem_offset + 2:
+        subsystem = int.from_bytes(data[optional + subsystem_offset:optional + subsystem_offset + 2], "little")
+
+    section_table = optional + optional_size
+    section_bytes = section_count * 40
+    if section_count > 96 or section_table + section_bytes > len(data):
+        result["warnings"].append("PE section table exceeds the bounded metadata buffer or section-count limit.")
+        return result
+    section_names = []
+    for index in range(section_count):
+        start = section_table + index * 40
+        name = data[start:start + 8].split(b"\\x00", 1)[0].decode("ascii", errors="replace")
+        section_names.append(name)
+
+    machine_names = {
+        0x014C: "x86",
+        0x8664: "x86-64",
+        0x01C0: "ARM",
+        0x01C4: "ARMv7",
+        0xAA64: "ARM64",
+    }
+    result.update({
+        "valid_header": True,
+        "machine": machine,
+        "machine_name": machine_names.get(machine, "unknown"),
+        "timestamp": timestamp,
+        "characteristics": characteristics,
+        "optional_header_magic": magic,
+        "pe32_plus": magic == 0x20B,
+        "subsystem": subsystem,
+        "section_count": section_count,
+        "section_names": section_names,
+    })
+    return result
+
+
 def inspect_java_class(data: bytes) -> dict[str, Any]:
     """Parse bounded Java class-file structure without loading or executing bytecode."""
     result: dict[str, Any] = {"valid_header": False, "warnings": []}
@@ -325,6 +392,17 @@ def scan_file(file_path: str | os.PathLike[str]) -> dict[str, Any]:
             "A lack of findings is not evidence that this file is safe.",
         ],
     }
+
+    if report["format"] == "Windows PE/DOS executable":
+        try:
+            with path.open("rb") as pe_handle:
+                pe_metadata = inspect_pe(pe_handle.read(1024 * 1024 + 1))
+            report["pe"] = pe_metadata
+        except OSError as exc:
+            report["pe"] = {
+                "valid_header": False,
+                "warnings": [f"Could not read PE metadata: {type(exc).__name__}"],
+            }
 
     if report["format"] == "Java class file":
         try:
