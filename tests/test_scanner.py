@@ -862,3 +862,74 @@ def test_pe_parser_extracts_imported_dll_and_function_names() -> None:
         'dll': 'KERNEL32.dll',
         'symbols': [{'name': 'CreateFileA'}],
     }]
+
+def test_pe_import_parser_reports_ordinal_imports() -> None:
+    import struct
+
+    from ratscan.scanner import inspect_pe
+
+    data = bytearray(_minimal_pe_bytes())
+    struct.pack_into("<Q", data, 0x560, 0x8000000000000007)
+
+    result = inspect_pe(bytes(data))
+
+    assert result["imports"] == [{
+        "dll": "KERNEL32.dll",
+        "symbols": [{"ordinal": 7}],
+    }]
+
+
+def test_pe_import_parser_warns_for_unmapped_dll_name() -> None:
+    import struct
+
+    from ratscan.scanner import inspect_pe
+
+    data = bytearray(_minimal_pe_bytes())
+    struct.pack_into("<I", data, 0x50C, 0x900000)
+
+    result = inspect_pe(bytes(data))
+
+    assert result["valid_header"] is True
+    assert result["imports"] == []
+    assert any("DLL name is invalid or truncated" in warning for warning in result["warnings"])
+
+
+def test_pe_import_parser_warns_for_unmapped_import_name() -> None:
+    import struct
+
+    from ratscan.scanner import inspect_pe
+
+    data = bytearray(_minimal_pe_bytes())
+    struct.pack_into("<Q", data, 0x560, 0x13FF)
+
+    result = inspect_pe(bytes(data))
+
+    assert result["valid_header"] is True
+    assert result["imports"] == [{
+        "dll": "KERNEL32.dll",
+        "symbols": [],
+    }]
+    assert any("symbol name is invalid or truncated" in warning for warning in result["warnings"])
+
+
+def test_pe32_import_parser_uses_32_bit_thunks() -> None:
+    import struct
+
+    from ratscan.scanner import inspect_pe
+
+    data = bytearray(_minimal_pe_bytes())
+    optional = 0x98
+    struct.pack_into("<H", data, optional, 0x10B)
+    struct.pack_into("<I", data, optional + 92, 16)
+    struct.pack_into("<II", data, optional + 96 + 8, 0x1100, 0x28)
+    struct.pack_into("<I", data, 0x560, 0x1180)
+    struct.pack_into("<I", data, 0x564, 0)
+
+    result = inspect_pe(bytes(data))
+
+    assert result["valid_header"] is True
+    assert result["pe32_plus"] is False
+    assert result["imports"] == [{
+        "dll": "KERNEL32.dll",
+        "symbols": [{"name": "CreateFileA"}],
+    }]
