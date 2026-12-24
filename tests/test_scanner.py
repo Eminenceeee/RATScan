@@ -783,11 +783,13 @@ def _minimal_pe_bytes() -> bytes:
     struct.pack_into("<I", data, 0x3C, 0x80)
     data[0x80:0x84] = b"PE\x00\x00"
     coff = 0x84
-    struct.pack_into("<HHIIIHH", data, coff, 0x8664, 1, 123456, 0, 0, 70, 0x0022)
+    struct.pack_into("<HHIIIHH", data, coff, 0x8664, 1, 123456, 0, 0, 240, 0x0022)
     optional = coff + 20
     struct.pack_into("<H", data, optional, 0x20B)
     struct.pack_into("<H", data, optional + 68, 3)
-    section = optional + 70
+    struct.pack_into("<I", data, optional + 108, 16)
+    struct.pack_into("<II", data, optional + 112 + 8, 0x1100, 0x28)
+    section = optional + 240
     data[section:section + 8] = b".text\x00\x00\x00"
     struct.pack_into("<IIII", data, section + 8, 0x1000, 0x1000, 0x200, 0x400)
     struct.pack_into("<I", data, section + 36, 0x60000020)
@@ -806,6 +808,12 @@ def test_inspects_bounded_pe_headers_without_loading_image(tmp_path) -> None:
     assert report["pe"]["pe32_plus"] is True
     assert report["pe"]["subsystem"] == 3
     assert report["pe"]["section_names"] == [".text"]
+    assert report["pe"]["data_directories"] == [{
+        "name": "import",
+        "address": 0x1100,
+        "size": 0x28,
+        "address_type": "rva",
+    }]
     assert report["pe"]["sections"] == [{
         "name": ".text",
         "virtual_size": 0x1000,
@@ -833,7 +841,7 @@ def test_pe_parser_rejects_out_of_bounds_pe_offset() -> None:
 def test_pe_parser_rejects_truncated_section_table() -> None:
     from ratscan.scanner import inspect_pe
 
-    result = inspect_pe(_minimal_pe_bytes()[:249])
+    result = inspect_pe(_minimal_pe_bytes()[:412])
 
     assert result["valid_header"] is False
     assert any("section table" in warning for warning in result["warnings"])
