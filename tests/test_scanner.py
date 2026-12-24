@@ -490,6 +490,9 @@ def test_scan_file_rejects_file_changed_during_hashing(tmp_path, monkeypatch) ->
         if calls == 1:
             return result
         return SimpleNamespace(
+            st_dev=result.st_dev,
+            st_ino=result.st_ino,
+            st_mode=result.st_mode,
             st_size=result.st_size + 1,
             st_mtime_ns=result.st_mtime_ns,
             st_ctime_ns=result.st_ctime_ns,
