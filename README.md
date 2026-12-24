@@ -64,7 +64,7 @@ The current scanner records basic file facts and SHA-256 hashes, then applies bo
 - **ZIP/JAR archives:** central-directory paths, duplicate and unsafe paths, symbolic links, encrypted entries, compression-ratio indicators, and configured resource limits.
 - **JAR metadata:** a manifest read capped at 64 KiB and a filename-only inventory of up to 50 `.class` paths.
 - **Standalone Java classes:** a read capped at 1 MiB to report selected class-file header and constant-pool metadata. This is partial inspection, not complete class-file validation.
-- **Other formats:** basic format identification only where a supported signature is recognized.
+- **Windows PE files:** bounded PE32 and PE32+ header and section metadata, plus imported DLL names and imported function names or ordinals. Malformed or truncated import data is reported as a warning; this is metadata inspection, not execution or full binary validation.
 
 RATScan does not execute scanned files, load Java classes, or extract archive members. Detection engines and deeper format analyzers remain future work. Unsupported or insufficiently inspected files stay **inconclusive**, never automatically clean. See [docs/REPORT_FORMAT.md](docs/REPORT_FORMAT.md) for the report fields and limitations.
 
@@ -75,7 +75,7 @@ RATScan does not execute scanned files, load Java classes, or extract archive me
 - [x] Safe archive metadata inspection with resource limits
 - [x] Java JAR manifest and bounded class inventory
 - [x] Standalone Java class-file header metadata inspection
-- [ ] Windows PE metadata inspection
+- [x] Windows PE header, section, and import metadata inspection
 - [ ] YARA rule integration
 - [ ] ClamAV integration
 - [ ] Structured JSON and HTML reports
