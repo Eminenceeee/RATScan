@@ -645,7 +645,7 @@ def test_extracts_bounded_jar_manifest_metadata_without_changing_verdict(tmp_pat
     with zipfile.ZipFile(sample, "w") as archive:
         archive.writestr(
             "META-INF/MANIFEST.MF",
-            "Manifest-Version: 1.0\\r\\nMain-Class: example.Main\\r\\nMulti-Release: true\\r\\n\\r\\n",
+            "Manifest-Version: 1.0\r\nMain-Class: example.Main\r\nMulti-Release: true\r\n\r\n",
         )
         archive.writestr("example/Main.class", b"not executed")
 
@@ -666,7 +666,7 @@ def test_unfolds_continuation_lines_in_jar_manifest(tmp_path) -> None:
     with zipfile.ZipFile(sample, "w") as archive:
         archive.writestr(
             "META-INF/MANIFEST.MF",
-            "Manifest-Version: 1.0\\r\\nClass-Path: libs/first.jar\\r\\n libs/second.jar\\r\\n\\r\\n",
+            "Manifest-Version: 1.0\r\nClass-Path: libs/first.jar\r\n libs/second.jar\r\n\r\n",
         )
 
     report = scan_file(sample)
