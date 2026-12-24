@@ -98,10 +98,33 @@ def inspect_pe(data: bytes) -> dict[str, Any]:
         return result
 
     section_names = []
+    sections = []
+    section_flag_names = (
+        (0x00000020, "contains_code"),
+        (0x00000040, "contains_initialized_data"),
+        (0x00000080, "contains_uninitialized_data"),
+        (0x02000000, "discardable"),
+        (0x20000000, "executable"),
+        (0x40000000, "readable"),
+        (0x80000000, "writable"),
+    )
     for index in range(section_count):
         start = section_table + index * 40
         name = data[start:start + 8].split(b"\x00", 1)[0].decode("ascii", errors="replace")
+        characteristics_value = int.from_bytes(data[start + 36:start + 40], "little")
         section_names.append(name)
+        sections.append({
+            "name": name,
+            "virtual_size": int.from_bytes(data[start + 8:start + 12], "little"),
+            "virtual_address": int.from_bytes(data[start + 12:start + 16], "little"),
+            "raw_size": int.from_bytes(data[start + 16:start + 20], "little"),
+            "raw_pointer": int.from_bytes(data[start + 20:start + 24], "little"),
+            "characteristics": characteristics_value,
+            "flags": [
+                flag_name for flag_value, flag_name in section_flag_names
+                if characteristics_value & flag_value
+            ],
+        })
 
     machine_names = {
         0x014C: "x86",
@@ -121,6 +144,7 @@ def inspect_pe(data: bytes) -> dict[str, Any]:
         "subsystem": subsystem,
         "section_count": section_count,
         "section_names": section_names,
+        "sections": sections,
     })
     return result
 

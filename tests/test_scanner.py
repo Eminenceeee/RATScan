@@ -789,6 +789,8 @@ def _minimal_pe_bytes() -> bytes:
     struct.pack_into("<H", data, optional + 68, 3)
     section = optional + 70
     data[section:section + 8] = b".text\x00\x00\x00"
+    struct.pack_into("<IIII", data, section + 8, 0x1000, 0x1000, 0x200, 0x400)
+    struct.pack_into("<I", data, section + 36, 0x60000020)
     return bytes(data)
 
 
@@ -804,6 +806,15 @@ def test_inspects_bounded_pe_headers_without_loading_image(tmp_path) -> None:
     assert report["pe"]["pe32_plus"] is True
     assert report["pe"]["subsystem"] == 3
     assert report["pe"]["section_names"] == [".text"]
+    assert report["pe"]["sections"] == [{
+        "name": ".text",
+        "virtual_size": 0x1000,
+        "virtual_address": 0x1000,
+        "raw_size": 0x200,
+        "raw_pointer": 0x400,
+        "characteristics": 0x60000020,
+        "flags": ["contains_code", "executable", "readable"],
+    }]
     assert report["verdict"] == "INCONCLUSIVE"
 
 
