@@ -773,3 +773,56 @@ def test_java_class_parser_rejects_unknown_constant_pool_tags() -> None:
 
     assert result["valid_header"] is False
     assert any("Unsupported" in warning for warning in result["warnings"])
+
+
+def _minimal_pe_bytes() -> bytes:
+    import struct
+
+    data = bytearray(512)
+    data[:2] = b"MZ"
+    struct.pack_into("<I", data, 0x3C, 0x80)
+    data[0x80:0x84] = b"PE\x00\x00"
+    coff = 0x84
+    struct.pack_into("<HHIIIHH", data, coff, 0x8664, 1, 123456, 0, 0, 70, 0x0022)
+    optional = coff + 20
+    struct.pack_into("<H", data, optional, 0x20B)
+    struct.pack_into("<H", data, optional + 68, 3)
+    section = optional + 70
+    data[section:section + 8] = b".text\x00\x00\x00"
+    return bytes(data)
+
+
+def test_inspects_bounded_pe_headers_without_loading_image(tmp_path) -> None:
+    sample = tmp_path / "sample.exe"
+    sample.write_bytes(_minimal_pe_bytes())
+
+    report = scan_file(sample)
+
+    assert report["format"] == "Windows PE/DOS executable"
+    assert report["pe"]["valid_header"] is True
+    assert report["pe"]["machine_name"] == "x86-64"
+    assert report["pe"]["pe32_plus"] is True
+    assert report["pe"]["subsystem"] == 3
+    assert report["pe"]["section_names"] == [".text"]
+    assert report["verdict"] == "INCONCLUSIVE"
+
+
+def test_pe_parser_rejects_out_of_bounds_pe_offset() -> None:
+    from ratscan.scanner import inspect_pe
+
+    data = bytearray(64)
+    data[:2] = b"MZ"
+    data[0x3C:0x40] = (0xFFFFFFF0).to_bytes(4, "little")
+    result = inspect_pe(bytes(data))
+
+    assert result["valid_header"] is False
+    assert result["warnings"]
+
+
+def test_pe_parser_rejects_truncated_section_table() -> None:
+    from ratscan.scanner import inspect_pe
+
+    result = inspect_pe(_minimal_pe_bytes()[:249])
+
+    assert result["valid_header"] is False
+    assert any("section table" in warning for warning in result["warnings"])
