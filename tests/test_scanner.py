@@ -767,6 +767,25 @@ def test_java_class_parser_handles_truncated_constant_pool() -> None:
     assert result["warnings"]
 
 
+def test_java_class_parser_rejects_long_constant_without_reserved_slot() -> None:
+    import struct
+
+    from ratscan.scanner import inspect_java_class
+
+    malformed = (
+        bytes.fromhex("cafebabe")
+        + struct.pack(">HHH", 0, 61, 2)
+        + bytes([5])
+        + bytes(8)
+        + struct.pack(">HHHH", 0x0021, 0, 0, 0)
+    )
+
+    result = inspect_java_class(malformed)
+
+    assert result["valid_header"] is False
+    assert any("malformed Java class-file structure" in warning for warning in result["warnings"])
+
+
 def test_java_class_parser_rejects_unknown_constant_pool_tags() -> None:
     from ratscan.scanner import inspect_java_class
 
