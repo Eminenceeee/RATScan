@@ -778,7 +778,7 @@ def test_java_class_parser_rejects_unknown_constant_pool_tags() -> None:
 def _minimal_pe_bytes() -> bytes:
     import struct
 
-    data = bytearray(512)
+    data = bytearray(0x800)
     data[:2] = b"MZ"
     struct.pack_into("<I", data, 0x3C, 0x80)
     data[0x80:0x84] = b"PE\x00\x00"
@@ -791,8 +791,13 @@ def _minimal_pe_bytes() -> bytes:
     struct.pack_into("<II", data, optional + 112 + 8, 0x1100, 0x28)
     section = optional + 240
     data[section:section + 8] = b".text\x00\x00\x00"
-    struct.pack_into("<IIII", data, section + 8, 0x1000, 0x1000, 0x200, 0x400)
+    struct.pack_into("<IIII", data, section + 8, 0x1000, 0x1000, 0x400, 0x400)
     struct.pack_into("<I", data, section + 36, 0x60000020)
+    struct.pack_into("<IIIII", data, 0x500, 0x1160, 0, 0, 0x1140, 0x1170)
+    data[0x540:0x54D] = b"KERNEL32.dll\x00"
+    struct.pack_into("<QQ", data, 0x560, 0x1180, 0)
+    struct.pack_into("<H", data, 0x580, 0)
+    data[0x582:0x58E] = b"CreateFileA\x00"
     return bytes(data)
 
 
@@ -818,7 +823,7 @@ def test_inspects_bounded_pe_headers_without_loading_image(tmp_path) -> None:
         "name": ".text",
         "virtual_size": 0x1000,
         "virtual_address": 0x1000,
-        "raw_size": 0x200,
+        "raw_size": 0x400,
         "raw_pointer": 0x400,
         "characteristics": 0x60000020,
         "flags": ["contains_code", "executable", "readable"],
@@ -845,3 +850,15 @@ def test_pe_parser_rejects_truncated_section_table() -> None:
 
     assert result["valid_header"] is False
     assert any("section table" in warning for warning in result["warnings"])
+
+
+def test_pe_parser_extracts_imported_dll_and_function_names() -> None:
+    from ratscan.scanner import inspect_pe
+
+    result = inspect_pe(_minimal_pe_bytes())
+
+    assert result['valid_header'] is True
+    assert result['imports'] == [{
+        'dll': 'KERNEL32.dll',
+        'symbols': [{'name': 'CreateFileA'}],
+    }]
