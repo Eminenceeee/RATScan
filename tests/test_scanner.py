@@ -652,9 +652,9 @@ def test_extracts_bounded_jar_manifest_metadata_without_changing_verdict(tmp_pat
     report = scan_file(sample)
 
     assert report["verdict"] == "INCONCLUSIVE"
-    assert report["jar"]["is_jar"] is True
-    assert report["jar"]["manifest_present"] is True
-    assert report["jar"]["manifest_attributes"] == {
+    assert report["archive"]["jar"]["is_jar"] is True
+    assert report["archive"]["jar"]["manifest_present"] is True
+    assert report["archive"]["jar"]["manifest_attributes"] == {
         "Manifest-Version": "1.0",
         "Main-Class": "example.Main",
         "Multi-Release": "true",
@@ -671,7 +671,7 @@ def test_unfolds_continuation_lines_in_jar_manifest(tmp_path) -> None:
 
     report = scan_file(sample)
 
-    assert report["jar"]["manifest_attributes"]["Class-Path"] == (
+    assert report["archive"]["jar"]["manifest_attributes"]["Class-Path"] == (
         "libs/first.jarlibs/second.jar"
     )
 
@@ -683,7 +683,7 @@ def test_does_not_read_oversized_jar_manifest(tmp_path) -> None:
 
     report = scan_file(sample)
 
-    assert report["jar"]["manifest_present"] is True
-    assert report["jar"]["is_jar"] is False
-    assert report["jar"]["manifest_attributes"] == {}
+    assert report["archive"]["jar"]["manifest_present"] is True
+    assert report["archive"]["jar"]["is_jar"] is False
+    assert report["archive"]["jar"]["manifest_attributes"] == {}
     assert any("bounded metadata read limit" in warning for warning in report["archive"]["warnings"])
