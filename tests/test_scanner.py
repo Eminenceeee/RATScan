@@ -965,3 +965,17 @@ def test_pe_import_parser_warns_for_partial_descriptor_bytes() -> None:
 
     assert result["valid_header"] is True
     assert any("not a whole number of descriptors" in warning for warning in result["warnings"])
+
+
+def test_pe_parser_warns_when_declared_data_directories_exceed_optional_header() -> None:
+    import struct
+
+    from ratscan.scanner import inspect_pe
+
+    data = bytearray(_minimal_pe_bytes())
+    struct.pack_into("<I", data, 0x98 + 108, 17)
+
+    result = inspect_pe(bytes(data))
+
+    assert result["valid_header"] is True
+    assert any("data-directory count exceeds" in warning for warning in result["warnings"])
