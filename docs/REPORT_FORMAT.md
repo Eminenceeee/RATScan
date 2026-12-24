@@ -61,8 +61,11 @@ the verdict.
 
 ## Java class-file metadata
 
-Standalone Java `.class` files receive a bounded (1 MiB) structural header inspection.
+Standalone Java `.class` files receive a bounded (1 MiB) partial structural inspection.
 RATScan reports the class-file version, access flags, declared class and superclass
-names, interface count, and field count when the available bytes contain a valid
-constant pool and class declaration. This is metadata-only: bytecode is never loaded,
-verified by a JVM, or executed. Malformed and truncated structures remain inconclusive.
+names, interface count, and field count when the available bytes contain the required
+constant-pool entries and class declaration. This is not full class-file validation:
+RATScan does not parse field or method bodies, enumerate methods, validate attributes,
+verify bytecode with a JVM, or execute code. A successful metadata parse must not be
+interpreted as proof that the complete class file is valid or safe. Malformed and
+truncated structures remain inconclusive.
