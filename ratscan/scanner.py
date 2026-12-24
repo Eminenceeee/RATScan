@@ -107,6 +107,10 @@ def inspect_pe(data: bytes) -> dict[str, Any]:
         available_directory_count = max(
             0, (optional_size - directory_table_offset) // 8
         )
+        if declared_directory_count > available_directory_count:
+            result["warnings"].append(
+                "PE data-directory count exceeds entries available in the optional header."
+            )
         for index in range(min(declared_directory_count, len(directory_names), available_directory_count)):
             entry = optional + directory_table_offset + index * 8
             address = int.from_bytes(data[entry:entry + 4], "little")
