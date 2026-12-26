@@ -245,6 +245,32 @@ def test_flags_duplicate_archive_paths_after_separator_normalization(tmp_path) -
     assert report["archive"]["duplicate_paths"] == ["folder/payload.txt"]
 
 
+def test_flags_case_insensitive_archive_path_collisions(tmp_path) -> None:
+    sample = tmp_path / "case-collision.jar"
+    with zipfile.ZipFile(sample, "w") as archive:
+        archive.writestr("Config/Settings.json", "first")
+        archive.writestr("config/settings.JSON", "second")
+
+    report = scan_file(sample)
+
+    assert report["verdict"] == "SUSPICIOUS"
+    assert report["archive"]["duplicate_paths"] == ["config/settings.JSON"]
+    finding = next(item for item in report["findings"] if item["id"] == "ARCHIVE_DUPLICATE_PATH")
+    assert finding["evidence"] == ["config/settings.JSON"]
+
+
+def test_flags_archive_paths_that_only_differ_by_windows_trailing_dots(tmp_path) -> None:
+    sample = tmp_path / "trailing-dot-collision.jar"
+    with zipfile.ZipFile(sample, "w") as archive:
+        archive.writestr("payload/data.txt", "first")
+        archive.writestr("payload/data.txt.", "second")
+
+    report = scan_file(sample)
+
+    assert report["verdict"] == "SUSPICIOUS"
+    assert report["archive"]["duplicate_paths"] == ["payload/data.txt."]
+
+
 def test_flags_symbolic_link_archive_entries(tmp_path) -> None:
     import stat
 
