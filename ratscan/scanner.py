@@ -21,7 +21,7 @@ MAX_ARCHIVE_ENTRIES = 5_000
 MAX_MEMBER_UNCOMPRESSED = 100 * 1024 * 1024
 MAX_TOTAL_UNCOMPRESSED = 500 * 1024 * 1024
 _WINDOWS_DRIVE_PATH = re.compile(r"^[a-zA-Z]:")
-_WINDOWS_RESERVED_NAME = re.compile(r"^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?$", re.IGNORECASE)
+_WINDOWS_RESERVED_NAME = re.compile(r"^(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[1-9¹²³]|LPT[1-9¹²³])$", re.IGNORECASE)
 
 
 def _sha256_handle(handle: Any, chunk_size: int = 1024 * 1024) -> str:
@@ -365,7 +365,10 @@ def _is_unsafe_archive_path(name: str) -> bool:
         normalized.startswith("/")
         or bool(_WINDOWS_DRIVE_PATH.match(normalized))
         or any(":" in part for part in parts)
-        or any(_WINDOWS_RESERVED_NAME.match(part.rstrip(" .")) for part in parts)
+        or any(
+            _WINDOWS_RESERVED_NAME.fullmatch(part.split(".", 1)[0].rstrip(" ."))
+            for part in parts
+        )
         or any(part.endswith((" ", ".")) for part in parts if part)
         or any(part == ".." for part in parts)
     )
