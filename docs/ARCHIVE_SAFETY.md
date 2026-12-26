@@ -11,7 +11,33 @@ launch, load, or execute archive members.
 - The sum of inspected members' declared uncompressed sizes is compared with
   `MAX_TOTAL_UNCOMPRESSED`.
 - Absolute member paths, Windows drive-prefixed paths, alternate data stream
-  syntax, reserved Windows device names, trailing dots/spaces, and
+  syntax, reserved Windows device names (including names with spaces before extensions, `CONIN# Archive inspection safety
+
+RATScan inspects ZIP/JAR central-directory metadata only. It does not extract,
+launch, load, or execute archive members.
+
+## Checks currently performed
+
+- Member count is compared with `MAX_ARCHIVE_ENTRIES`.
+- Declared uncompressed member sizes are compared with
+  `MAX_MEMBER_UNCOMPRESSED`.
+- The sum of inspected members' declared uncompressed sizes is compared with
+  `MAX_TOTAL_UNCOMPRESSED`.
+- Absolute member paths, Windows drive-prefixed paths, alternate data stream
+  syntax, , `CONOUT# Archive inspection safety
+
+RATScan inspects ZIP/JAR central-directory metadata only. It does not extract,
+launch, load, or execute archive members.
+
+## Checks currently performed
+
+- Member count is compared with `MAX_ARCHIVE_ENTRIES`.
+- Declared uncompressed member sizes are compared with
+  `MAX_MEMBER_UNCOMPRESSED`.
+- The sum of inspected members' declared uncompressed sizes is compared with
+  `MAX_TOTAL_UNCOMPRESSED`.
+- Absolute member paths, Windows drive-prefixed paths, alternate data stream
+  syntax, , and superscript-digit `COM`/`LPT` variants), trailing dots/spaces, and
   parent-directory components are reported as suspicious.
 - Backslashes are normalized to forward slashes before path checks, so
   Windows-style traversal and UNC-like paths are not silently treated as
