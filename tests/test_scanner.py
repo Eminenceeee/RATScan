@@ -474,7 +474,7 @@ def test_scan_file_rejects_symbolic_link_input(tmp_path) -> None:
         scan_file(linked)
 
 
-def test_flags_case_insensitive_archive_path_collisions(tmp_path) -> None:
+def test_flags_archive_path_collisions_with_uppercase_basename(tmp_path) -> None:
     sample = tmp_path / "case-collision.jar"
     with zipfile.ZipFile(sample, "w") as archive:
         archive.writestr("Config/settings.json", "first")
